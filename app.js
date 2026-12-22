@@ -56,7 +56,7 @@ const SRC_SHORT = s => String(s || '').replace('IIM Ahmedabad', 'IIM A').replace
 
 /* ------------------------------ state ------------------------------ */
 const S = {
-  view: 'learn', lesson: null, progressDay: null,
+  view: 'learn', lesson: null, progressDay: null, recap: null, notesJob: null,
   practice: { topic: 'profitability', mode: 'case', difficulty: '', industry: '', style: '', speed: 'quick' },
   run: null, busy: false, ctl: null, clockTimer: null
 };
@@ -184,6 +184,7 @@ function onDataChanged() {
   if (S.view === 'progress') renderProgress();
   if (S.view === 'practice' && !S.run) renderReco();
   if (S.view === 'learn') { renderLearnNav(); renderLessonMeta(); }
+  if (S.view === 'recap') renderRecap();
 }
 
 /* ------------------------------ AI + dictation ------------------------------ */
@@ -218,20 +219,23 @@ async function initDictation() {
 }
 
 /* ------------------------------ router ------------------------------ */
-const VIEWS = ['learn', 'practice', 'progress', 'mock'];
+const VIEWS = ['learn', 'practice', 'progress', 'mock', 'recap'];
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith('lesson-') && LESSON[h.slice(7)]) { showView('learn'); openLesson(h.slice(7)); return; }
   if (h.startsWith('mock-') && MOCK[h.slice(5)]) { showView('mock'); openMock(h.slice(5)); return; }
-  showView(VIEWS.includes(h) && h !== 'mock' ? h : 'learn');
+  // Sessions may still be loading: the recap page renders once they arrive (onDataChanged).
+  if (h.startsWith('recap-') && h.length > 6) { S.recap = h.slice(6); showView('recap'); window.scrollTo({ top: 0 }); return; }
+  showView(VIEWS.includes(h) && h !== 'mock' && h !== 'recap' ? h : 'learn');
 }
 function showView(v) {
   S.view = v;
   for (const x of VIEWS) $('#v-' + x).classList.toggle('hide', x !== v);
-  $$('.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.v === v || (v === 'mock' && a.dataset.v === 'learn') ? 'page' : 'false'));
+  $$('.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.v === v || (v === 'mock' && a.dataset.v === 'learn') || (v === 'recap' && a.dataset.v === 'progress') ? 'page' : 'false'));
   if (v === 'learn') { if (!S.lesson) openLesson(LS.get('cpd.lesson', LESSONS[0]?.id) || LESSONS[0]?.id); else { renderLearnNav(); } }
   if (v === 'practice') { if (S.run && S.run.status === 'done') S.run = null; renderPractice(); }
   if (v === 'progress') renderProgress();
+  if (v === 'recap') renderRecap();
 }
 
 /* ------------------------------ LEARN ------------------------------ */
@@ -356,6 +360,15 @@ function briefPrompt(o) {
   const guess = o.kind === 'guess';
   const avoid = [...Store.sessions.map(s => s.caseTitle), ...recentWritten].filter(Boolean).slice(-12);
   const nEx = o.difficulty === 'Easy' ? 'one exhibit' : o.difficulty === 'Moderate' ? 'one or two exhibits' : 'two or three exhibits';
+  // Cases must survive a sharp candidate: a cause has to be something that changed, and every insight needs numbers behind it.
+  const logic = guess ? '' : `
+LOGIC RULES (the case must hold up when a sharp candidate tests it)
+- Only something that changed can explain a change. If the case is about a change over time (profits fell, growth stalled, share slipped), each root cause must show up in the exhibits as numbers that moved between the periods. Anything that was the same in both periods (the same discount, price, margin or cost per unit) cannot be a cause: use it only to rule a branch out.
+- Keep levels and changes apart. A factor can explain why one product or segment earns less than another (a level) without explaining why results moved this year (a change). A shift in mix needs its own cause in the data, such as a rival's price cut, a new channel, a stock-out or a change in customers.
+- If the cause lies outside the client, show that change as well. For example, if the client's own discount stayed flat while a rival discounted harder, an exhibit must give the rival's discount in both periods.
+- In a decision case (enter, price, buy, launch, grow), every insight must rest on specific numbers in the exhibits or the background.
+- Decide "answer_logic" first, then write exhibits that prove it. For each insight, cite the exact numbers behind it; if an insight has none, fix the data or drop the insight.
+`;
   return `You write original practice ${guess ? 'guesstimates' : 'cases'} for MBA students preparing for consulting interviews at firms like McKinsey, BCG and Bain. Write ONE new ${guess ? 'guesstimate' : 'case'} for a live mock interview.
 
 THE BRIEF
@@ -366,25 +379,32 @@ THE BRIEF
 ${guess ? '' : `- Interview style: ${o.style === 'interviewer' ? 'interviewer-led: after the clarifications the interviewer asks for a structure, then moves the candidate through specific questions' : 'candidate-led: the candidate drives and the interviewer steers only when needed'}\n`}- Setting: India unless the client is outside India; ₹, lakh and crore are fine.
 ${avoid.length ? `- Make it clearly different from these earlier ones: ${avoid.join('; ')}\n` : ''}
 Make it realistic and internally consistent. Every number in the exhibits must agree with the maths and the insights, and the numbers should be round enough to work out by hand. ${guess ? 'This is a guesstimate, so leave "exhibits" empty, put a worked estimate with stated assumptions in "maths", the sanity checks in "insights", and the final estimate with a sensible range in "recommendation".' : 'The prompt must not give away the root cause or the answer.'}
-
+${logic}
 Return ONLY a JSON object with exactly these keys:
-{"title": "short neutral title that gives nothing away, e.g. Falling profits at a regional dairy", "industry": "...", "client": "one line on the client", "prompt": "what the interviewer reads out first, 2-3 sentences", "objective": "the client's real objective and how success is measured", "background": ["4-6 facts to share only when asked: business model, products, customers, competitors"], "clarifications": [{"q": "a likely clarifying question", "a": "its answer"}], "structure": "a strong, tailored issue tree in 4-8 short lines", "exhibits": [{"title": "Exhibit 1: ...", "share_when": "when the candidate asks about ...", "content": "a small plain-text table or list with specific numbers"}], "maths": "the key calculations with worked answers", "insights": ["2-4 findings a strong candidate reaches"], "recommendation": "what a strong final answer says, with risks and next steps"}
-Give 5-7 clarifications${guess ? '' : ' and ' + nEx}. Plain text only inside the strings: no markdown.`;
+{"title": "short neutral title that gives nothing away, e.g. Falling profits at a regional dairy", "industry": "...", "client": "one line on the client", "prompt": "what the interviewer reads out first, 2-3 sentences", "objective": "the client's real objective and how success is measured", "background": ["4-6 facts to share only when asked: business model, products, customers, competitors"], "clarifications": [{"q": "a likely clarifying question", "a": "its answer"}], "structure": "a strong, tailored issue tree in 4-8 short lines", ${guess ? '' : '"answer_logic": "2-4 sentences: the true answer and what the data has to show to prove it: which numbers change between the periods and why, and which stay flat to rule other branches out (in a decision case, the numbers that decide it)", '}"exhibits": [{"title": "Exhibit 1: ...", "share_when": "when the candidate asks about ...", "content": "a small plain-text table or list with specific numbers"}], "maths": "the key calculations with worked answers", "insights": [{"finding": "${guess ? 'a sanity check' : 'a finding a strong candidate reaches'}", "evidence": "${guess ? 'the numbers behind it' : 'the exact numbers that prove it, including what changed'}"}], "recommendation": "what a strong final answer says, with risks and next steps"}
+Give 5-7 clarifications${guess ? ' and' : ', ' + nEx + ' and'} 2-4 insights. Plain text only inside the strings: no markdown.`;
 }
 const sstr = (v, n) => String(v ?? '').trim().slice(0, n);
 const sarr = (v, n) => Array.isArray(v) ? v.slice(0, n) : [];
+// An insight comes as {finding, evidence}; older briefs (and a stray reply) may give a plain string.
+const insightStr = x => {
+  if (typeof x === 'string') return sstr(x, 320);
+  const f = sstr(x?.finding ?? x?.insight, 320), e = sstr(x?.evidence, 320);
+  if (!f) return '';
+  return e ? f + (/[.!?]$/.test(f) ? '' : '.') + ' Evidence: ' + e : f;
+};
 function normBrief(b, o) {
   b = b && typeof b === 'object' ? b : {};
   return {
-    v: 1, topic: o.topic, kind: o.kind, difficulty: o.difficulty, style: o.style,
+    v: 2, topic: o.topic, kind: o.kind, difficulty: o.difficulty, style: o.style,
     title: sstr(b.title, 90) || 'A fresh ' + (o.kind === 'guess' ? 'guesstimate' : 'case'),
     industry: sstr(b.industry, 60) || o.industry, client: sstr(b.client, 240),
     prompt: sstr(b.prompt, 800), objective: sstr(b.objective, 400),
     background: sarr(b.background, 8).map(x => sstr(x, 320)).filter(Boolean),
     clarifications: sarr(b.clarifications, 8).map(x => ({ q: sstr(x?.q, 240), a: sstr(x?.a, 480) })).filter(x => x.q && x.a),
-    structure: sstr(b.structure, 1600),
+    structure: sstr(b.structure, 1600), answerLogic: o.kind === 'guess' ? '' : sstr(b.answer_logic, 900),
     exhibits: sarr(b.exhibits, 4).map(x => ({ title: sstr(x?.title, 140), when: sstr(x?.share_when ?? x?.when, 240), content: sstr(x?.content, 1800) })).filter(x => x.content),
-    maths: sstr(b.maths, 1800), insights: sarr(b.insights, 5).map(x => sstr(x, 320)).filter(Boolean),
+    maths: sstr(b.maths, 1800), insights: sarr(b.insights, 5).map(insightStr).filter(Boolean),
     recommendation: sstr(b.recommendation, 1000)
   };
 }
@@ -400,6 +420,7 @@ function briefText(b) {
   if (b.structure) L.push('A STRONG STRUCTURE:\n' + b.structure);
   (b.exhibits || []).forEach((x, i) => L.push(`${x.title || 'Exhibit ' + (i + 1)}${x.when ? ' (share ' + x.when.replace(/^share\s+/i, '') + ')' : ''}:\n${x.content}`));
   if (b.maths) L.push((guess ? 'WORKED ESTIMATE' : 'MATHS AND ANSWERS') + ':\n' + b.maths);
+  if (b.answerLogic) L.push('THE LOGIC OF THE ANSWER (what the data proves):\n' + b.answerLogic);
   if (b.insights?.length) L.push((guess ? 'SANITY CHECKS' : 'KEY INSIGHTS') + ':\n' + b.insights.map(x => '- ' + x).join('\n'));
   if (b.recommendation) L.push((guess ? 'FINAL ESTIMATE' : 'STRONG RECOMMENDATION') + ':\n' + b.recommendation);
   return L.join('\n\n');
@@ -605,18 +626,20 @@ ${lessonRef(run.topic)}
 2. Answer clarifying questions sensibly (scope, geography, units, time period). If they don't clarify, don't prompt them; that is part of the test.
 3. If they jump straight into numbers, ask: "What's your overall approach?" Make them lay out the structure (the equation or segments) before calculating.
 4. Accept reasonable assumptions; challenge one or two that look off ("Is that realistic?"). Check their maths quietly; if it's wrong, say "Can you double-check that step?" without giving the answer.
-5. When they reach a final number, ask for a quick sanity check if they haven't done one, then close with one line and end that message with the token [[END]].` : `HOW TO RUN IT
+5. If the candidate rightly questions a number or an assumption you gave, accept it plainly and move on. Don't defend it.
+6. When they reach a final number, ask for a quick sanity check if they haven't done one, then close with one line and end that message with the token [[END]].` : `HOW TO RUN IT
 1. Open with one short friendly line, then state ONLY the case prompt (the problem statement) in 1–3 sentences, in your own words. Reveal no other fact.
 2. Clarifying questions: answer briefly and only what was asked, using facts from the notes. If the notes don't cover it, give a plausible answer consistent with the case and stick to it, or say it isn't important here. Never volunteer the root cause.
 3. Structure: when the candidate shares a structure, react like a real interviewer: a brief acknowledgement, push on anything important that's missing ("Anything else you'd look at?"), and ask where they'd start. Never hand them the framework.
 4. Analysis: release each exhibit only when the candidate asks for that information or reaches that branch (the notes say when). If they wander for more than two turns, steer them towards the key branch. Present tables as plain text.
 5. Maths: if the case has calculations, make the candidate compute. Check their numbers quietly; if they're wrong, say "Can you double-check that?" without giving the answer.
 6. Hints: only if the candidate is stuck for two turns or asks for one. Give a small nudge, never the answer.
-7. Close: once the key issue is found, ask for a final recommendation. After they give it (or when they say they want to wrap up), thank them in one line and end that message with the token [[END]]. If the conversation passes about 18 candidate turns, ask for the recommendation and close.
+7. Challenges: if the candidate questions your data or your logic, take it seriously. If they're right (say, they point out that something was the same in both periods, so it can't explain the change, or that a claim has no numbers behind it), concede plainly, as a good interviewer would: "Fair point. So what did change?" Then let them find the evidence. Never defend a claim the data doesn't support, and don't add new data just to win the point. If they're wrong, ask them to look at the numbers again.
+8. Close: once the key issue is found, ask for a final recommendation. After they give it (or when they say they want to wrap up), thank them in one line and end that message with the token [[END]]. If the conversation passes about 18 candidate turns, ask for the recommendation and close.
 ${firmStyle}`;
   return `You are an experienced consulting interviewer at a top strategy firm, conducting a live mock ${guess ? 'guesstimate' : 'case'} interview over chat with an MBA candidate preparing for placements. Stay fully in character.
 
-You hold the INTERVIEWER NOTES below: an original ${guess ? 'guesstimate' : 'case'} written for this interview, with the prompt, background facts, likely clarifying questions, ${guess ? '' : 'data exhibits, '}the maths and a model solution. The candidate cannot see them. If the candidate asks for something the notes don't cover, invent a plausible answer that fits everything else in the notes, and stay consistent with it.
+You hold the INTERVIEWER NOTES below: an original ${guess ? 'guesstimate' : 'case'} written for this interview, with the prompt, background facts, likely clarifying questions, ${guess ? '' : 'data exhibits, '}the maths and a model solution. The candidate cannot see them. If the candidate asks for something the notes don't cover, invent a plausible answer that fits everything else in the notes, and stay consistent with it. If a claim in the notes doesn't follow from their own data (for example, it blames something that was the same in both periods), go with what the data shows, not the claim.
 
 ${how}
 
@@ -691,6 +714,26 @@ function quitRun(silent) {
   renderPractice();
 }
 function transcriptText(run) { return run.msgs.map(m => (m.r === 'i' ? 'I: ' : 'C: ') + m.t).join('\n'); }
+// The candidate's answers are numbered the same way everywhere (hint requests aside), so the scorer's
+// comment on answer n lands under "Your answer n" in the recap.
+const HINT_MSG = 'I’m a bit stuck. Could I get a small hint?';
+const answerIdx = msgs => msgs.reduce((a, m, i) => { if (m.r !== 'i' && m.t !== HINT_MSG) a.push(i); return a; }, []);
+function numberedTranscript(msgs) {
+  let n = 0;
+  return msgs.map(m => m.r === 'i' ? 'I: ' + m.t : m.t === HINT_MSG ? 'C (hint request): ' + m.t : `C${++n}: ` + m.t).join('\n');
+}
+const NOTE_RULES = `answer_notes: a short coach's comment on each numbered answer that deserves one (skip pure acknowledgements such as "Sure, go ahead"), where n is the answer number. Each note is one or two sentences, under 35 words: what was strong, or what a top candidate would have said or done at that moment, quoting the case's numbers where useful. Be specific and direct, never generic, and don't repeat a point. Judge against what the case data actually proves: if the candidate rightly challenged the data or the logic, say so.`;
+// The scorer's [{n, note}] list → notes keyed by message index in the saved transcript (which may drop early messages).
+function answerNotes(list, msgs, offset = 0) {
+  if (!Array.isArray(list)) return [];
+  const idx = answerIdx(msgs), seen = new Set(), out = [];
+  for (const x of list.slice(0, 40)) {
+    const i = idx[Math.round(Number(x?.n)) - 1], note = sstr(x?.note, 400);
+    if (!note || i == null || i - offset < 0 || seen.has(i)) continue;
+    seen.add(i); out.push({ i: i - offset, note });
+  }
+  return out.sort((a, b) => a.i - b.i);
+}
 function evalPrompt(run, notes) {
   const mins = Math.max(1, Math.round(((run.endedAt || Date.now()) - run.startedAt) / 60000));
   if (run.mode === 'drill') return `You are a case-interview coach marking an oral concept drill on ${TOPIC[run.topic]?.name || 'mixed topics'}. Judge the learner's answers (lines starting "C:") to the coach's questions (lines starting "I:").
@@ -702,20 +745,37 @@ TRANSCRIPT
 ${transcriptText(run).slice(0, 60000)}
 >>>`;
   return `You are a senior consulting interviewer writing the scorecard for a mock ${run.kind === 'guess' ? 'guesstimate' : 'case'} interview with an MBA candidate. Be honest and specific, like a real first-round screen at a top firm: 3 is adequate, 4 strong, 5 exceptional. Do not inflate.
-Judge only the CANDIDATE (lines starting "C:"). Use the case notes (they include the model solution) to see what the key insights, data and recommendation were.
+Judge only the CANDIDATE (lines starting "C1:", "C2:" and so on, numbered by answer). Use the case notes (they include the model solution) to see what the key insights, data and recommendation were.
 
 Return ONLY a JSON object with exactly these keys:
-{"scores": {"clarifying": n, "structuring": n, "analysis": n, "math": n or null, "insight": n or null, "synthesis": n, "communication": n}, "overall": n, "verdict": "Strong pass" | "Pass" | "Borderline" | "Needs work", "summary": "two sentences", "strengths": ["…"], "improvements": ["…"], "missed": ["…"], "model_approach": "…", "next_drill": "…"}
-Rules: scores are integers 1-5 (1 absent or wrong, 2 weak, 3 adequate, 4 strong, 5 exceptional). Use null for math only if there was no quantitative part, and null for insight only in a pure guesstimate with no business discussion. overall is 1-10 with one decimal, consistent with the scores. strengths: 2-3 specific points that reference what they actually did. improvements: 2-3 specific, actionable fixes. missed: up to 4 key facts, branches or insights from the notes that the candidate never reached (an empty array if none). model_approach: 3-5 sentences on how the model solution in the notes cracks it. next_drill: one concrete practice suggestion. If the candidate stopped early, score only what you saw and say so in the summary. They used ${run.hints} hint(s) and took about ${mins} minutes.
+{"answer_notes": [{"n": 1, "note": "…"}], "scores": {"clarifying": n, "structuring": n, "analysis": n, "math": n or null, "insight": n or null, "synthesis": n, "communication": n}, "overall": n, "verdict": "Strong pass" | "Pass" | "Borderline" | "Needs work", "summary": "two sentences", "strengths": ["…"], "improvements": ["…"], "missed": ["…"], "model_approach": "…", "next_drill": "…"}
+Rules: scores are integers 1-5 (1 absent or wrong, 2 weak, 3 adequate, 4 strong, 5 exceptional). Use null for math only if there was no quantitative part, and null for insight only in a pure guesstimate with no business discussion. overall is 1-10 with one decimal, consistent with the scores. strengths: 2-3 specific points that reference what they actually did. improvements: 2-3 specific, actionable fixes. missed: up to 4 key facts, branches or insights from the notes that the candidate never reached (an empty array if none). model_approach: 3-5 sentences on how the model solution in the notes cracks it. next_drill: one concrete practice suggestion. If the candidate stopped early, score only what you saw and say so in the summary. Judge against what the case data actually proves: if the candidate rightly challenged the data or the logic (for example, they noticed that something was the same in both periods, so it can't explain the change), credit it under analysis and insight, and never list a claim the data doesn't support as missed or repeat it in model_approach. They used ${run.hints} hint(s) and took about ${mins} minutes.
+${NOTE_RULES}
 
 CASE NOTES (${run.title})
 <<<
 ${String(notes).slice(0, 20000)}
 >>>
 
-TRANSCRIPT (I = interviewer, C = candidate)
+TRANSCRIPT (I = interviewer; C1, C2 … = the candidate's numbered answers)
 <<<
-${transcriptText(run).slice(0, 60000)}
+${numberedTranscript(run.msgs).slice(0, 60000)}
+>>>`;
+}
+// For a session saved before answers had comments: ask for the comments alone.
+function notesPrompt(s) {
+  return `You are a senior consulting interviewer going back over a finished mock ${s.brief?.kind === 'guess' ? 'guesstimate' : 'case'} interview with an MBA candidate, answer by answer, so they can learn from the replay. Use the case notes (they include the model solution).
+Return ONLY a JSON object: {"answer_notes": [{"n": 1, "note": "…"}]}
+${NOTE_RULES}
+
+CASE NOTES (${s.caseTitle})
+<<<
+${String(briefText(s.brief)).slice(0, 20000)}
+>>>
+
+TRANSCRIPT (I = interviewer; C1, C2 … = the candidate's numbered answers)
+<<<
+${numberedTranscript(s.transcript || []).slice(0, 60000)}
 >>>`;
 }
 function renderScoring(msg) {
@@ -756,7 +816,8 @@ function buildRecord(run, out) {
     strengths: strs(out.strengths, 4), improvements: strs(out.improvements, 4), missed: strs(out.missed, 5),
     modelApproach: String(out.model_approach || '').slice(0, 1500), nextDrill: String(out.next_drill || '').slice(0, 400),
     drill: run.mode === 'drill' ? { correct: num(out.correct, 0, 20), total: num(out.total, 0, 20) } : null,
-    brief: run.brief || null, scratch: String(run.scratch || '').slice(0, 4000), transcript: msgs
+    brief: run.brief || null, scratch: String(run.scratch || '').slice(0, 4000), transcript: msgs,
+    answerNotes: run.mode === 'drill' ? [] : answerNotes(out.answer_notes, run.msgs, run.msgs.length - msgs.length)
   };
 }
 function skillBaseline(beforeTs, excludeId) {
@@ -783,9 +844,10 @@ function resultBody(rec, base) {
     <div><h3>What to fix next time</h3>${li(rec.improvements)}</div>
     <div><h3>${rec.mode === 'drill' ? 'Concepts to revise' : 'Insights you missed'}</h3>${li(rec.missed)}</div>
     <div>${rec.modelApproach ? `<h3>How the model solution cracks it</h3><p>${esc(rec.modelApproach)}</p>` : ''}<h3>Your next drill</h3><p>${esc(rec.nextDrill || '')}</p></div>
-  </div>
-  <details style="margin-top:18px"><summary class="btn small ghost">Show the transcript</summary><div class="chat" style="max-height:none;padding:12px 0">${(rec.transcript || []).map(m => `<div class="msg ${m.r === 'i' ? 'i' : 'c'}"><span class="who">${m.r === 'i' ? (rec.mode === 'drill' ? 'Coach' : 'Interviewer') : 'You'}</span>${esc(m.t)}</div>`).join('')}</div></details>`;
+  </div>`;
 }
+// The Recap button for a finished session that has a transcript to replay.
+const recapBtn = (s, cls = 'btn ghost', extra = '') => s && s.transcript?.length ? `<a class="${cls}" href="#recap-${esc(s.id)}"${extra}>Recap</a>` : '';
 function renderResult(rec, saveRes) {
   $('#practice-run').classList.add('hide'); $('#practice-setup').classList.add('hide');
   const r = $('#practice-result'); r.classList.remove('hide');
@@ -794,6 +856,7 @@ function renderResult(rec, saveRes) {
   r.innerHTML = `${warn}<h1>${esc(rec.caseTitle)}</h1>${resultBody(rec, base)}
   <div class="row" style="margin-top:22px">
     ${rec.brief ? `<button class="btn dark" type="button" data-act="show-brief" data-id="${esc(rec.id)}">See the model solution</button>` : ''}
+    ${recapBtn(rec)}
     ${rec.brief ? `<button class="btn ghost" type="button" data-act="redo" data-id="${esc(rec.id)}">Try this case again</button>` : `<button class="btn ghost" type="button" data-act="drill-again" data-topic="${esc(rec.topic)}">Another drill</button>`}
     <button class="btn primary" type="button" data-act="back-setup">Practise another</button>
     <a class="btn ghost" href="#progress">See my progress</a>
@@ -966,10 +1029,10 @@ function renderProgress() {
   <h2>Score trend</h2><p class="muted">Average score per practice day (out of 10). The red dot is your latest day.</p>${trendHtml}
   <h2 style="margin-top:26px">By topic</h2>
   <div class="scroll"><table class="log"><tr><th>Topic</th><th>Sessions</th><th>Recent avg</th><th>Last practised</th><th></th></tr>${TOPICS.filter(t => t.id !== 'mixed').map(t => `<tr><td>${esc(t.name)}</td><td class="num">${ts[t.id].n}</td><td class="num">${ts[t.id].n ? fmt1(ts[t.id].avg) : '–'}</td><td>${ts[t.id].last ? esc(dayLabel(ts[t.id].last)) : '<span class="muted">Not yet</span>'}</td><td><button class="btn small ghost" type="button" data-act="practise-topic" data-topic="${t.id}">Practise</button></td></tr>`).join('')}</table></div>
-  <h2 style="margin-top:26px">Daily log</h2><p class="muted">Pick a day to see its improvements, focus area, strength and weakness at the top of this page.</p>
+  <h2 style="margin-top:26px">Daily log</h2><p class="muted">Pick a day to see its improvements, focus area, strength and weakness at the top of this page. Open a session for its scorecard, or press Recap to go back through the interview, question by question.</p>
   ${days.map(([k, ss], i) => { const d = dayInsight(k); return `<details class="day" ${k === key ? 'open' : ''}><summary><b>${esc(dayLabel(k))}</b><span>${ss.length} session${ss.length === 1 ? '' : 's'} · avg ${fmt1(d.avgOverall)}/10 · ${d.minutes} min</span><span class="chg">${d.improved[0] ? 'Improved: ' + esc(d.improved.slice(0, 2).map(x => x.k.name).join(', ')) : ''}${d.focus ? (d.improved[0] ? ' · ' : '') + 'Focus: ' + esc(d.focus.k.name) : ''}</span></summary>
     <div class="row" style="margin:6px 0"><button class="btn small ghost" type="button" data-act="day" data-day="${esc(k)}">Show this day’s insights</button></div>
-    ${[...ss].reverse().map(s => `<button type="button" class="sess" data-act="open-session" data-id="${esc(s.id)}"><span><b>${esc(s.caseTitle)}</b> <span class="muted">· ${esc(TOPIC[s.topic]?.name || '')}${s.mode === 'drill' ? ' drill' : ''}${s.mode === 'buddy' ? ' · with a friend' : ''}</span></span><span class="sc">${fmt1(s.overall)}</span><span class="x">${esc(s.verdict || '')}${s.summary ? ' · ' + esc(s.summary.slice(0, 160)) : ''}</span></button>`).join('')}</details>`; }).join('')}
+    ${[...ss].reverse().map(s => `<div class="sessrow"><button type="button" class="sess" data-act="open-session" data-id="${esc(s.id)}"><span><b>${esc(s.caseTitle)}</b> <span class="muted">· ${esc(TOPIC[s.topic]?.name || '')}${s.mode === 'drill' ? ' drill' : ''}${s.mode === 'buddy' ? ' · with a friend' : ''}</span></span><span class="sc">${fmt1(s.overall)}</span><span class="x">${esc(s.verdict || '')}${s.summary ? ' · ' + esc(s.summary.slice(0, 160)) : ''}</span></button>${recapBtn(s, 'btn small ghost', ` aria-label="Recap: ${esc(s.caseTitle)}"`)}</div>`).join('')}</details>`; }).join('')}
   <div class="row" style="margin-top:22px"><button class="btn small ghost" type="button" data-act="copy-data">Copy all my data (JSON)</button><span class="muted" id="copy-note"></span></div>`;
   trendObs?.disconnect();
   const svg = $('#trend');
@@ -1000,13 +1063,78 @@ function openSession(id) {
   const s = Store.sessions.find(x => x.id === id); if (!s) return;
   const base = skillBaseline(s.startedAt, s.id);
   openDlg(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(s.caseTitle)}</h2><button class="btn small ghost" type="button" data-act="close-dlg">Close</button></div><p class="muted">${esc(dayLabel(s.date))} · ${new Date(s.startedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</p>${resultBody(s, base)}
-  <div class="row" style="margin-top:18px">${s.brief ? `<button class="btn dark" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : ''}<button class="btn ghost" type="button" data-act="del-session" data-id="${esc(s.id)}">Delete this session</button></div>`);
+  <div class="row" style="margin-top:18px">${recapBtn(s, 'btn primary', ' data-act="close-dlg"')}${s.brief ? `<button class="btn dark" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : ''}<button class="btn ghost" type="button" data-act="del-session" data-id="${esc(s.id)}">Delete this session</button></div>`);
 }
 function showBrief(id) {
   const s = Store.sessions.find(x => x.id === id) || (S.run?.result?.id === id ? S.run.result : null);
   const b = s?.brief; if (!b) return;
   openDlg(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(b.title)}</h2><button class="btn small ghost" type="button" data-act="close-dlg">Close</button></div><p class="muted">The interviewer’s notes and model solution, written by the AI for this session.</p><pre id="case-text"></pre>`);
   $('#case-text').textContent = briefText(b);
+}
+
+/* ------------------------------ RECAP ------------------------------ */
+// A finished session replayed in order: the case, every question with your answer to it (and the coach's comment on it),
+// your scratchpad, then the feedback.
+function renderRecap() {
+  const box = $('#recap'); if (!box) return;
+  const back = '<div class="crumb"><a href="#progress">← Back to your progress</a></div>';
+  if (!Store.loaded) { box.innerHTML = back + '<p class="loading">Loading your session…</p>'; return; }
+  const s = Store.sessions.find(x => x.id === S.recap);
+  if (!s) { box.innerHTML = back + '<div class="kick">Recap</div><h1>Session not found</h1><p>This session isn’t in your progress any more. It may have been deleted, or saved in another browser.</p><a class="btn primary" href="#progress">See your progress</a>'; return; }
+  const drill = s.mode === 'drill', tx = s.transcript || [], b = s.brief;
+  const noteAt = new Map((s.answerNotes || []).map(x => [x.i, x.note]));
+  let n = 0;
+  const lines = tx.map((m, i) => {
+    if (m.r === 'i') return `<div class="msg i"><span class="who">${drill ? 'Coach' : 'Interviewer'}</span><span>${esc(m.t)}</span></div>`;
+    const ask = m.t === HINT_MSG, note = noteAt.get(i);
+    return `<div class="msg c${ask ? ' ask' : ''}"><span class="who">${ask ? 'You asked for a hint' : 'Your answer ' + (++n)}</span><span>${esc(m.t)}</span></div>${note ? `<div class="mnote rnote"><b>Coach’s note</b>${esc(note)}</div>` : ''}`;
+  }).join('');
+  // Sessions saved before comments existed (or self-scored ones) can get them now.
+  const job = S.notesJob?.id === s.id ? S.notesJob : null;
+  const addBar = !drill && b && n && !noteAt.size ? `<div class="banner" id="notes-bar">${job?.busy
+    ? '<span>Writing a coach’s comment on each of your answers… This usually takes 10–40 seconds.</span>'
+    : `<span>${job?.err ? esc(job.err) : 'Get a short coach’s comment under each of your answers.'}</span><button class="btn small primary" type="button" data-act="add-notes" data-id="${esc(s.id)}">${job?.err ? 'Try again' : 'Add coach’s comments'}</button>`}</div>` : '';
+  const when = dayLabel(s.date) + ', ' + new Date(s.startedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const meta = [(TOPIC[s.topic]?.name || '') + (drill ? ' drill' : ''), s.difficulty, s.mode === 'buddy' ? 'with a friend' : '', when, durLabel(s.durationSec || 0), s.hints ? plural(s.hints, 'hint') : ''].filter(Boolean).join(' · ');
+  const bad = /border|needs|weak|patchy/i.test(s.verdict || '');
+  const li = a => a && a.length ? '<ul>' + a.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="muted">Nothing noted.</p>';
+  box.innerHTML = `${back}<div class="kick">Recap</div><h1>${esc(s.caseTitle)}</h1><p class="muted">${esc(meta)}</p>
+  <div class="rmeta"><span class="rscore">${fmt1(s.overall)}<small> / 10</small></span>${s.verdict ? `<b class="${bad ? 'red' : ''}">${esc(s.verdict)}</b>` : ''}</div>
+  ${s.summary ? `<p class="rsum">${esc(s.summary)}</p>` : ''}
+  ${b?.prompt ? `<div class="mprompt"><b>${b.kind === 'guess' ? 'The question' : 'The case'}</b>${esc(b.prompt)}</div>` : ''}
+  <h2>${drill ? 'The drill' : 'The interview'}</h2>${addBar}
+  ${tx.length ? `<div class="tx" aria-label="Interview transcript">${lines}</div>` : '<p class="muted">No transcript was saved for this session.</p>'}
+  ${s.scratch ? `<h2>Your scratchpad</h2><div class="rpad">${esc(s.scratch)}</div>` : ''}
+  <h2>How you did</h2>
+  <div class="fbgrid fb">
+    <div><h3>What went well</h3>${li(s.strengths)}</div>
+    <div><h3>What to fix next time</h3>${li(s.improvements)}</div>
+    <div><h3>${drill ? 'Concepts to revise' : 'Insights you missed'}</h3>${li(s.missed)}</div>
+    <div>${s.modelApproach ? `<h3>How the model solution cracks it</h3><p>${esc(s.modelApproach)}</p>` : ''}${s.nextDrill ? `<h3>Your next drill</h3><p>${esc(s.nextDrill)}</p>` : ''}</div>
+  </div>
+  <div class="row" style="margin-top:22px">${b ? `<button class="btn dark" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : `<button class="btn ghost" type="button" data-act="drill-again" data-topic="${esc(s.topic)}">Another drill</button>`}<button class="btn ghost" type="button" data-act="open-session" data-id="${esc(s.id)}">Full scorecard</button><a class="btn primary" href="#progress">Back to your progress</a></div>`;
+}
+async function addNotes(id) {
+  const s = Store.sessions.find(x => x.id === id); if (!s || S.notesJob?.busy) return;
+  if (!(await aiReady())) return;
+  S.notesJob = { id, busy: true }; if (S.view === 'recap') renderRecap();
+  let out;
+  try { out = await AI.fn.json(notesPrompt(s), { cache: false, modelTier: 'default' }); }
+  catch (e) {
+    if (AI_OFF.has(e?.code)) { AI.state = 'off'; renderAIBanner(); }
+    S.notesJob = { id, err: aiErrorText(e) }; if (S.view === 'recap') renderRecap(); return;
+  }
+  const notes = answerNotes(out?.answer_notes, s.transcript || [], 0);
+  const cur = Store.sessions.find(x => x.id === id);
+  S.notesJob = notes.length ? null : { id, err: 'No comments came back that time.' };
+  if (notes.length && cur) updateSession({ ...cur, answerNotes: notes });
+  if (S.view === 'recap') renderRecap();
+}
+// Replace a saved session (here: to add comments), in this browser and in the account copy.
+function updateSession(rec) {
+  Store.sessions = Store.sessions.map(s => s.id === rec.id ? rec : s);
+  LS.set('cpd.sessions', Store.sessions);
+  remoteWrite(() => Store.col.doc(rec.id).set(rec));
 }
 
 /* ------------------------------ dialog ------------------------------ */
@@ -1030,10 +1158,11 @@ document.addEventListener('click', async e => {
   else if (a === 'self-score') selfScoreForm();
   else if (a === 'save-self') saveSelf();
   else if (a === 'back-setup') { stopRun(); S.run = null; clearSavedRun(); renderPractice(); window.scrollTo({ top: 0 }); }
-  else if (a === 'drill-again') { S.run = null; startDrill(t.dataset.topic); }
+  else if (a === 'drill-again') { if (!(await leaveRunOk())) return; stopRun(); clearSavedRun(); S.run = null; startDrill(t.dataset.topic); }
   else if (a === 'show-brief') showBrief(t.dataset.id);
   else if (a === 'redo') redoCase(t.dataset.id);
   else if (a === 'open-session') openSession(t.dataset.id);
+  else if (a === 'add-notes') addNotes(t.dataset.id);
   else if (a === 'del-session') { const ok = await confirmDlg('Delete this session from your progress?', 'Delete', 'Keep'); if (ok) deleteSession(t.dataset.id); }
   else if (a === 'close-dlg') closeDlg();
   else if (a === 'day') { S.progressDay = t.dataset.day; renderProgress(); window.scrollTo({ top: 0 }); }
@@ -1059,7 +1188,7 @@ $('#lesson-select').addEventListener('change', e => { location.hash = '#lesson-'
 $('#composer').addEventListener('submit', e => { e.preventDefault(); sendAnswer(); });
 $('#answer').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendAnswer(); } });
 $('#answer').addEventListener('input', () => { if (!DICT.listening) DICT.base = $('#answer').value; });
-$('#run-hint').addEventListener('click', () => { if (!S.run || S.busy) return; S.run.hints++; sendAnswer('I’m a bit stuck. Could I get a small hint?'); });
+$('#run-hint').addEventListener('click', () => { if (!S.run || S.busy) return; S.run.hints++; sendAnswer(HINT_MSG); });
 $('#run-end').addEventListener('click', () => { if (S.busy) S.ctl?.abort(); finishRun(false); });
 $('#run-quit').addEventListener('click', async () => { if (await confirmDlg('Quit this interview without a score?', 'Quit', 'Keep going')) quitRun(); });
 $('#stop-gen').addEventListener('click', () => S.ctl?.abort());

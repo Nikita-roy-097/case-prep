@@ -2,14 +2,14 @@
 
 A free case interview and guesstimate prep dashboard for MBA students.
 
-- **Website:** https://nikita-roy-097.github.io/case-prep/ (lessons, mock cases and progress)
+- **Website:** https://nikita-roy-123.github.io/case-prep/ (lessons, mock cases and progress)
 - **Live AI mock interviews:** https://claude.ai/artifact/EunUYb7JVgRv44sYDgVWd9 (runs in Claude on your own account; signing up is free)
 
 ## What's inside
 
 - **Learn:** 50 original lessons on the interview playbook, frameworks, every case type, guesstimates, case maths and industry primers, plus a mock case library: 17 worked interviews (full interviewer–candidate transcripts with exhibits, maths, coach's notes and key takeaways), listed in each case-type lesson.
 - **Practice:** live back-and-forth mock interviews. For every session the AI interviewer writes a fresh case (prompt, background facts, data exhibits, maths and a model solution), runs it like a real interviewer, then scores you on seven skills. There are also concept drills, and a "practise with a friend" mode that shows your friend the interviewer's notes.
-- **Progress:** each day shows where you improved, what to focus on, and your strengths and weaknesses.
+- **Progress:** each day shows where you improved, what to focus on, and your strengths and weaknesses. Press **Recap** on a finished interview to go back through every question and your answer, with a comment on each.
 
 ## How it runs
 

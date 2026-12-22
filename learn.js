@@ -14,7 +14,7 @@ LEARN.push({
 <li><b>Learn.</b> Lessons go from the interview playbook to frameworks, every case type, guesstimates, case maths and industry primers. Each case-type lesson ends with worked mock cases, full interviewer–candidate transcripts you can read, and buttons that start a fresh case of that type.</li>
 <li><b>Practice.</b> Pick a topic (or Miscellaneous). The AI interviewer writes a fresh case or guesstimate for you, in the style of top MBA casebooks, and runs it as a back-and-forth: it gives you the prompt, answers your clarifying questions, hands out data only when you ask for it, checks your maths and pushes back. <b>Concept drill</b> mode quizzes you orally on a topic instead.</li>
 <li><b>Feedback.</b> When you finish, you are scored 1–5 on seven skills, with strengths, fixes, the insights you missed and a model solution.</li>
-<li><b>Progress.</b> Every session is saved by day, so you can see where you improved, what to focus on, and your strongest and weakest skills and topics.</li>
+<li><b>Progress.</b> Every session is saved by day, so you can see where you improved, what to focus on, and your strongest and weakest skills and topics. Press <b>Recap</b> on any finished session to go back through the interview, every question and your answer to it, with a coach’s comment on each answer.</li>
 </ol>
 <div class="tip"><b>Treat the chat like the room.</b> Type what you would say out loud: your recap, your clarifying questions, "give me a minute to structure", your structure, your maths step by step and your final recommendation. Use the scratchpad beside the chat as your A4 sheet.</div>
 <h3>The seven skills you are scored on</h3>
