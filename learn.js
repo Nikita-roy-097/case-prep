@@ -1,22 +1,24 @@
-// Learn content for the case prep dashboard (public edition).
-// Original lesson text written for this dashboard. Ideas that come from MBA consulting club casebooks
+// Lessons for CaseKraft.
+// Original lesson text written for this site. Ideas that come from MBA consulting club casebooks
 // are credited inline, e.g. (IIM A); no casebook text is reproduced.
-// Each lesson's html is trusted, hand-written markup. <div class="cases"></div> marks where a "practise this" box goes.
+// Each lesson’s html is trusted, hand-written markup. <div class="cases"></div> marks where a "practise this" box goes.
 window.LEARN = [];
 
 /* ------------------------------------------------------------------ */
 LEARN.push({
-  id: "start", title: "Start here", blurb: "How this dashboard works and a 14-day plan",
+  id: "start", title: "Start here", blurb: "How CaseKraft works, a 14-day plan and how to use casebooks",
   lessons: [
-    { id: "how-to-use", title: "How to use this dashboard", min: 3, html: `
-<p class="lead">Three tabs, one loop: <b>learn</b> a concept, <b>practise</b> it in a live mock interview, then check <b>progress</b> to see what to fix next.</p>
+    { id: "how-to-use", title: "How CaseKraft works", min: 3, html: `
+<p class="lead">Learn one idea, use it in a case, look at what went wrong, repeat. Everything here is built around that loop.</p>
 <ol class="steps">
-<li><b>Learn.</b> Lessons go from the interview playbook to frameworks, every case type, guesstimates, case maths and industry primers. Each case-type lesson ends with worked mock cases, full interviewer–candidate transcripts you can read, and buttons that start a fresh case of that type.</li>
-<li><b>Practice.</b> Pick a topic (or Miscellaneous). The AI interviewer writes a fresh case or guesstimate for you, in the style of top MBA casebooks, and runs it as a back-and-forth: it gives you the prompt, answers your clarifying questions, hands out data only when you ask for it, checks your maths and pushes back. <b>Concept drill</b> mode quizzes you orally on a topic instead.</li>
-<li><b>Feedback.</b> When you finish, you are scored 1–5 on seven skills, with strengths, fixes, the insights you missed and a model solution.</li>
-<li><b>Progress.</b> Every session is saved by day, so you can see where you improved, what to focus on, and your strongest and weakest skills and topics. Press <b>Recap</b> on any finished session to go back through the interview, every question and your answer to it, with a coach’s comment on each answer.</li>
+<li><b><a href="#learn">Learn.</a></b> Short lessons on running a case, business basics, every case type, guesstimates, maths and industries. Most end with a two-question check.</li>
+<li><b><a href="#practice">Practice.</a></b> Play a written case: it stops at each of your turns, you answer, then you compare with a strong answer. Or do a live interview, where Claude writes a new case, plays the interviewer and pushes back. Four short drills train one skill at a time: maths, guesstimates, structures and charts.</li>
+<li><b>The end of an interview.</b> Nothing jumps away from you. You’ll see “End of interview”, with the whole conversation still on screen. Open your scorecard and detailed result when you’re ready, or read the recap first.</li>
+<li><b>Recap.</b> Every finished interview has one: each question, your answer, and a coach’s comment or a strong answer to compare with.</li>
+<li><b><a href="#casebooks">Casebooks.</a></b> Where to find the casebooks of top schools around the world, and a <a href="#find-a-case">case finder</a> for 12 Indian ones, by type, sector, level and firm.</li>
+<li><b><a href="#progress">Progress.</a></b> Every session by day: what improved, what to fix next, and your strongest and weakest skills.</li>
 </ol>
-<div class="tip"><b>Treat the chat like the room.</b> Type what you would say out loud: your recap, your clarifying questions, "give me a minute to structure", your structure, your maths step by step and your final recommendation. Use the scratchpad beside the chat as your A4 sheet.</div>
+<div class="tip"><b>Got a doubt?</b> Press “Ask a doubt” at the bottom right of any page. It knows which page you’re on, and the whole conversation stays there, so you can ask a follow-up. You can also select a sentence and press “Ask about this”.</div>
 <h3>The seven skills you are scored on</h3>
 <table class="t"><tr><th>Skill</th><th>What it means</th></tr>
 <tr><td>Clarifying</td><td>Recap the problem; ask about the objective, business model and scope.</td></tr>
@@ -27,22 +29,32 @@ LEARN.push({
 <tr><td>Synthesis</td><td>Answer first, with reasons, risks and next steps.</td></tr>
 <tr><td>Communication</td><td>Signposted, concise, calm and coachable.</td></tr></table>` },
     { id: "plan", title: "A 14-day plan", min: 2, html: `
-<p class="lead">About 60–90 minutes a day. Do the lessons first, then the practice. Swap days freely, but keep practising daily: case skill comes from repetitions with feedback.</p>
-<table class="t">
-<tr><th>Day</th><th>Learn</th><th>Practise</th></tr>
-<tr><td>1</td><td>Playbook: scoring, 4-step flow, clarifying, MECE</td><td>Fundamentals drill</td></tr>
-<tr><td>2</td><td>Toolkit: P&amp;L, break-even; Profitability</td><td>2 easy profitability cases</td></tr>
-<tr><td>3</td><td>Cost reduction; Guesstimate method</td><td>1 cost case, 2 guesstimates</td></tr>
-<tr><td>4</td><td>Market entry; Frameworks: Porter, PESTEL</td><td>1 market entry case, 1 guesstimate</td></tr>
-<tr><td>5</td><td>Pricing; Case maths</td><td>1 pricing case, maths drills</td></tr>
-<tr><td>6</td><td>Growth strategy; Ansoff and BCG</td><td>1 growth case, 1 guesstimate</td></tr>
-<tr><td>7</td><td>Review Progress: redo your weakest topic</td><td>2 cases in your weakest area</td></tr>
-<tr><td>8</td><td>Product launch; M&amp;A and PE</td><td>1 of each</td></tr>
-<tr><td>9</td><td>Operations and unconventional cases</td><td>1 unconventional case</td></tr>
-<tr><td>10</td><td>Industry primers you are weakest on</td><td>2 Miscellaneous</td></tr>
-<tr><td>11–14</td><td>Synthesis; Do's and don'ts</td><td>2–3 Miscellaneous a day, plus a drill on your lowest skill</td></tr>
-</table>
-<div class="tip"><b>Rule of thumb from the casebooks:</b> read a case once, solve it with a partner, then read the solution and key learnings. Here the AI is your partner and the "See the model solution" button is the solution sheet.</div>` }
+<p class="lead">About 60 to 90 minutes a day. Do the lessons first, then the practice. Swap days if you need to, but practise every day: case skill comes from repetition with feedback.</p>
+<div class="planbox"></div>
+<div class="tip"><b>Less than two weeks?</b> Do days 1, 2, 4, 5 and 11, and one live interview a day.</div>` },
+    { id: "casebook-use", title: "Getting the most from a casebook", min: 3, html: `
+<p class="lead">Casebooks are for solving, not for reading. Once you’ve read a case like a story, you can’t practise with it any more.</p>
+<h3>Solve it alone in five steps</h3>
+<ol class="steps">
+<li><b>Read only the prompt</b> and cover the rest. Write your recap, your questions and your structure on one sheet.</li>
+<li><b>Uncover one part at a time</b>, and only after you’ve tried it yourself.</li>
+<li><b>Compare structures, not answers.</b> What did theirs have that yours missed? What was better in yours?</li>
+<li><b>Write one line in a log:</b> the type of case, what cracked it, and your mistake.</li>
+<li><b>Come back a week later</b> and solve it from memory in ten minutes.</li>
+</ol>
+<h3>Which book for what</h3>
+<ul class="bul">
+<li><b>Indian club casebooks</b> (IIM Ahmedabad, IIM Calcutta, FMS, ISB and others) are the best source of guesstimates in rupees, Indian settings and accounts of real interviews.</li>
+<li><b>US and European casebooks</b> usually have more charts, longer maths and more interviewer-led cases.</li>
+<li><b>Old books are fine.</b> Prices age. Structures don’t.</li>
+</ul>
+<h3>Watch out for</h3>
+<ul class="bul">
+<li>Transcripts where the candidate never slips. They’ve been tidied up, and your interview will be messier.</li>
+<li>Structures that nobody would say out loud. Put them in your own words.</li>
+<li>Doing only your favourite type. Pick a type and a level in the <a href="#find-a-case">case finder</a> instead.</li>
+</ul>
+<p>The <a href="#casebooks">Casebooks</a> page shows where to find each book.</p>` }
   ]
 });
 
@@ -51,18 +63,18 @@ LEARN.push({
   id: "playbook", title: "Interview playbook", blurb: "What is scored and how to run a case end to end",
   lessons: [
     { id: "scoring", title: "What interviewers score", min: 4, topic: "fundamentals", html: `
-<p class="lead">A case simulates a client problem. Interviewers rarely care whether you land on the casebook's exact answer. They score <b>how you get there</b>: they want someone they could put in front of a client.</p>
+<p class="lead">A case simulates a client problem. Interviewers rarely care whether you land on the casebook’s exact answer. They score <b>how you get there</b>: they want someone they could put in front of a client.</p>
 <table class="t">
 <tr><th>Skill</th><th>Great looks like</th><th>Common miss</th></tr>
 <tr><td>Clarifying</td><td>Concise recap, then 2–4 sharp questions on objective, business model and scope</td><td>Jumps into a structure, or asks ten trivia questions</td></tr>
 <tr><td>Structuring</td><td>Tailored MECE tree, 3–4 branches, says where to start and why</td><td>Force-fits a textbook framework; overlapping buckets</td></tr>
-<tr><td>Analysis</td><td>Targeted data requests; compares against history and competitors; reaches the root cause</td><td>Collects data with no "so what"</td></tr>
+<tr><td>Analysis</td><td>Targeted data requests; compares against history and competitors; reaches the root cause</td><td>Collects data with no “so what”</td></tr>
 <tr><td>Maths</td><td>States the equation first, keeps units, rounds sensibly, sanity-checks</td><td>Silent maths, unit slips, no check</td></tr>
-<tr><td>Insight</td><td>Specific, practical ideas tied to the facts; spots implications</td><td>Generic ideas such as "increase marketing"</td></tr>
+<tr><td>Insight</td><td>Specific, practical ideas tied to the facts; spots implications</td><td>Generic ideas such as “increase marketing”</td></tr>
 <tr><td>Synthesis</td><td>Answer first, 2–3 reasons with numbers, risks, next steps</td><td>Retells the case in order</td></tr>
 <tr><td>Communication</td><td>Signposts, concise, calm, takes hints</td><td>Rambles; gets defensive under pushback</td></tr>
 </table>
-<h3>How a 1–5 score reads (IIM A's illustrative scale for the opening)</h3>
+<h3>How a 1–5 score reads (IIM A’s illustrative scale for the opening)</h3>
 <ol class="scale">
 <li>Does not clarify the problem statement; no recap.</li>
 <li>Clarifies in too much detail; does not prioritise what matters.</li>
@@ -75,12 +87,12 @@ LEARN.push({
 <p class="lead">Every casebook teaches the same spine: <b>understand the problem, structure it, analyse the data, conclude with recommendations</b>. Here is what to do and say at each step in a 20–30 minute case.</p>
 <ol class="steps">
 <li><b>Clarify (2–3 min).</b> Paraphrase the prompt. Confirm the objective (which metric, how much, by when). Understand the business: what it sells, to whom, where, and how it makes money. Check whether the problem is client-specific or industry-wide. Keep it to 3–5 questions.</li>
-<li><b>Structure (1–2 min).</b> Ask for a minute. Build a tailored, MECE issue tree. Present it top-down: "I'd look at three areas…". Say which branch you would test first and why. That is your hypothesis.</li>
+<li><b>Structure (1–2 min).</b> Ask for a minute. Build a tailored, MECE issue tree. Present it top-down: “I’d look at three areas…”. Say which branch you would test first and why. That is your hypothesis.</li>
 <li><b>Analyse (10–15 min).</b> Go branch by branch. Ask for specific data. For every number, compare it with the past and with competitors, then say what it means. Drill down until you find a root cause you can act on. Do maths out loud. Summarise when you move between branches.</li>
 <li><b>Conclude (1 min).</b> Recommendation first, then 2–3 reasons with numbers, key risks and next steps.</li>
 </ol>
-<div class="say"><b>Say it like this: the opening</b><p>"Just to make sure I've understood: our client, a low-cost European airline, has been burning cash for two to three years, and we need to find out why and fix it. Is the goal to get back to break-even, and is there a timeline? And is this happening only to us, or to our competitors too?"</p></div>
-<div class="say"><b>Say it like this: the structure</b><p>"I'll look at this in three parts: first, whether revenue has fallen, by price, number of flights and occupancy; second, whether costs have risen, fixed and variable; and third, anything external such as competition or regulation. Since competitors aren't affected, I suspect something specific to us, so I'll start with revenue."</p></div>
+<div class="say"><b>Say it like this: the opening</b><p>“Just to make sure I’ve understood: our client, a low-cost European airline, has been burning cash for two to three years, and we need to find out why and fix it. Is the goal to get back to break-even, and is there a timeline? And is this happening only to us, or to our competitors too?”</p></div>
+<div class="say"><b>Say it like this: the structure</b><p>“I’ll look at this in three parts: first, whether revenue has fallen, by price, number of flights and occupancy; second, whether costs have risen, fixed and variable; and third, anything external such as competition or regulation. Since competitors aren’t affected, I suspect something specific to us, so I’ll start with revenue.”</p></div>
 <h3>The A4 sheet</h3>
 <p>The IIM A casebook recommends an A4 sheet you could hand to the interviewer. Put the problem statement and objective at the top, the structure on the left, data and calculations on the right, and insights and the recommendation at the bottom. Keep it clean enough to read at a glance. Use the scratchpad beside the practice chat the same way.</p>` },
     { id: "clarify", title: "Clarifying questions that matter", min: 4, topic: "fundamentals", html: `
@@ -95,11 +107,11 @@ LEARN.push({
 <tr><td>Market</td><td>Are competitors seeing the same thing? Has anything changed in the industry?</td></tr>
 <tr><td>Recent changes</td><td>New product, price change, plant, acquisition, management or channel?</td></tr>
 </table>
-<div class="tip"><b>Good versus weak.</b> Weak: "What is the company's revenue?" This is a data dump, asked too early. Good: "Has the decline been gradual or sudden, and are competitors seeing it too?" It narrows the problem.</div>
+<div class="tip"><b>Good versus weak.</b> Weak: “What is the company’s revenue?” This is a data dump, asked too early. Good: “Has the decline been gradual or sudden, and are competitors seeing it too?” It narrows the problem.</div>
 <ul class="bul">
 <li>Do not assume facts. If you must, state the assumption and get it validated.</li>
-<li>Every word in the prompt matters. "Low-cost", "Europe" and "past 2–3 years" are all clues.</li>
-<li>If the interviewer says "assume whatever you like", make a sensible assumption, say it, and move on.</li>
+<li>Every word in the prompt matters. “Low-cost”, “Europe” and “past 2–3 years” are all clues.</li>
+<li>If the interviewer says “assume whatever you like”, make a sensible assumption, say it, and move on.</li>
 </ul>` },
     { id: "mece", title: "MECE structures and issue trees", min: 6, topic: "fundamentals", html: `
 <p class="lead"><b>MECE</b> means mutually exclusive (no overlaps) and collectively exhaustive (no gaps). An issue tree splits the problem into MECE branches, two to four per level, each of which data can test.</p>
@@ -122,43 +134,43 @@ LEARN.push({
 <li>Could the answer sit outside every branch? Then it is not exhaustive.</li>
 <li>Are siblings at the same level of detail?</li>
 <li>Can each branch be confirmed or ruled out with data?</li></ul>
-<div class="tip"><b>80/20.</b> Most of the problem usually sits in a few branches. Prioritise them out loud: "The biggest cost here is fuel, so I'll start there."</div>
-<div class="warn"><b>Don't name-drop frameworks.</b> The casebooks repeat this. Say "I'd look at the market, our capabilities and the economics", not "I'll use the market entry framework". Tailor every bucket to the case.</div>` },
+<div class="tip"><b>80/20.</b> Most of the problem usually sits in a few branches. Prioritise them out loud: “The biggest cost here is fuel, so I’ll start there.”</div>
+<div class="warn"><b>Don’t name-drop frameworks.</b> The casebooks repeat this. Say “I’d look at the market, our capabilities and the economics”, not “I’ll use the market entry framework”. Tailor every bucket to the case.</div>` },
     { id: "analysis", title: "Driving the analysis", min: 6, topic: "fundamentals", html: `
 <p class="lead">Good analysis is <b>hypothesis-driven</b>: guess where the answer is, ask for the data that tests the guess, update, repeat.</p>
 <h3>Two questions for every data point (IIM A)</h3>
 <ol class="steps"><li>How did this number look for us earlier? That is the trend.</li><li>How does it look for competitors? That is the benchmark.</li></ol>
 <h3>The loop</h3>
 <ul class="bul">
-<li><b>Ask specifically.</b> "Do we have occupancy for direct and connecting flights over the last three years?"</li>
+<li><b>Ask specifically.</b> “Do we have occupancy for direct and connecting flights over the last three years?”</li>
 <li><b>Segment to isolate.</b> By product, region, channel and customer type. Problems usually hide in one segment.</li>
-<li><b>Say the "so what".</b> After each data point: "So the drop is entirely volume, not price."</li>
-<li><b>Drill down.</b> Keep asking why until you reach a cause you can act on: occupancy fell, because travellers find our airport hard to reach, because taxis don't serve it.</li>
-<li><b>Check in at forks.</b> "Shall I look at the reasons for low occupancy, or first rule out costs?"</li>
+<li><b>Say the “so what”.</b> After each data point: “So the drop is entirely volume, not price.”</li>
+<li><b>Drill down.</b> Keep asking why until you reach a cause you can act on: occupancy fell, because travellers find our airport hard to reach, because taxis don’t serve it.</li>
+<li><b>Check in at forks.</b> “Shall I look at the reasons for low occupancy, or first rule out costs?”</li>
 </ul>
 <h3>Exhibits and data</h3>
 <ol class="steps"><li>Read the title, units and axes.</li><li>Find the biggest change or outlier.</li><li>Quantify it: by how much, and what share of the gap?</li><li>Connect it to the objective: the so-what.</li></ol>
-<h3>When you're stuck</h3>
+<h3>When you’re stuck</h3>
 <p>Summarise what you know, go back to your tree, and ask which branch to explore or whether there is data on X. Interviewers usually drop hints, so listen for them and use them gracefully.</p>` },
     { id: "synthesis", title: "Synthesis and recommendations", min: 5, topic: "fundamentals", html: `
 <p class="lead">End the way a partner would brief a CEO in an elevator: <b>answer first</b>, then why, then what could go wrong and what to do next.</p>
-<div class="say"><b>Template</b><p>"I recommend [action]. Three reasons: [1, with a number], [2], [3]. The main risks are [risk] and [risk], which we can reduce by [mitigation]. As next steps, I'd [step 1] and [step 2]."</p></div>
-<div class="say"><b>Example from the casebooks: the low-cost airline</b><p>"Our client is burning cash because occupancy fell after it moved to its own airports on the city outskirts, which taxis rarely serve: taxi share of airport trips dropped from 50% to 10%. I recommend fixing access: run a shuttle, partner with cab aggregators and give drivers incentives, and bundle ground transport into the fare. The risk is the shuttle's cost, so I'd pilot it at one airport and track load factor."</p></div>
+<div class="say"><b>Template</b><p>“I recommend [action]. Three reasons: [1, with a number], [2], [3]. The main risks are [risk] and [risk], which we can reduce by [mitigation]. As next steps, I’d [step 1] and [step 2].”</p></div>
+<div class="say"><b>Example from the casebooks: the low-cost airline</b><p>“Our client is burning cash because occupancy fell after it moved to its own airports on the city outskirts, which taxis rarely serve: taxi share of airport trips dropped from 50% to 10%. I recommend fixing access: run a shuttle, partner with cab aggregators and give drivers incentives, and bundle ground transport into the fare. The risk is the shuttle’s cost, so I’d pilot it at one airport and track load factor.”</p></div>
 <h3>Brainstorming recommendations</h3>
 <p>Bucket ideas so they are MECE and complete:</p>
 <ul class="bul"><li>Short term vs long term (quick wins, then structural fixes)</li><li>Revenue levers vs cost levers</li><li>Internal (we control) vs external (partners, regulators)</li><li>Each idea carries its impact, cost and risk</li></ul>
-<div class="warn"><b>Two classic misses from IIM A's key learnings:</b> don't simply undo a decision the client has taken unless the evidence supports it, and do take the extra step of exploring the client's strategy (for example, is owning airports viable long term?). Interviewers give extra credit for going that extra step.</div>` },
-    { id: "dos", title: "Interview-day do's and don'ts", min: 3, topic: "fundamentals", html: `
+<div class="warn"><b>Two classic misses from IIM A’s key learnings:</b> don’t simply undo a decision the client has taken unless the evidence supports it, and do take the extra step of exploring the client’s strategy (for example, is owning airports viable long term?). Interviewers give extra credit for going that extra step.</div>` },
+    { id: "dos", title: "Interview-day do’s and don’ts", min: 3, topic: "fundamentals", html: `
 <div class="two"><div><h3>Do</h3><ul class="bul">
 <li>Build rapport: a warm opener, active listening.</li>
 <li>Take notes, then ask for 30–60 seconds to structure.</li>
-<li>Think aloud and signpost: "First… second…".</li>
+<li>Think aloud and signpost: “First… second…”.</li>
 <li>Stay confident when stuck. Interviewers drop hints, so take them.</li>
 <li>Steer towards your strengths with relevant examples, without overdoing it.</li>
 <li>Close every case with a crisp recommendation, and end with a smile.</li></ul></div>
-<div><h3>Don't</h3><ul class="bul">
-<li>Interrupt the interviewer: you'll miss information.</li>
-<li>Assume facts that weren't given.</li>
+<div><h3>Don’t</h3><ul class="bul">
+<li>Interrupt the interviewer: you’ll miss information.</li>
+<li>Assume facts that weren’t given.</li>
 <li>Force-fit or name-drop frameworks.</li>
 <li>Go silent for long stretches or do hidden maths.</li>
 <li>Argue defensively when challenged. Re-examine, then defend or adjust.</li>
@@ -173,7 +185,55 @@ LEARN.push({
 <tr><td>Data-heavy</td><td>Exhibits or slides with lots of numbers (IIM A data-intensive cases, LEK decks)</td><td>Skim for the story; quantify only what matters</td></tr>
 <tr><td>Unconventional</td><td>Public policy, sports, social sector, personal problems</td><td>Define the objective, find a formula or process, stay MECE</td></tr>
 </table>
-<div class="tip"><b>Buddy cases</b> are cases seniors give juniors in practice. Many in your casebooks are labelled "buddy" or "partner".</div>` }
+<div class="tip"><b>Buddy cases</b> are cases seniors give juniors in practice. Many cases in club casebooks are labelled “buddy” or “partner”.</div>` },
+    { id: "partner", title: "Practising with a partner", min: 4, html: `
+<p class="lead">Swap roles every time. Giving a case teaches you almost as much as solving one, because you hear what an interviewer hears.</p>
+<h3>Before you start</h3>
+<ul class="bul">
+<li><b>The giver reads the whole case twice</b>, solution included, and marks what to share only when asked.</li>
+<li><b>The solver names one thing to work on</b>, such as “my structures sound generic”. The giver watches for it.</li>
+<li><b>Set a clock:</b> 25 minutes for the case, 10 for feedback.</li>
+</ul>
+<h3>If you are giving the case</h3>
+<table class="t"><tr><th>Moment</th><th>What to do</th></tr>
+<tr><td>Opening</td><td>Read the prompt once, at normal speed, with no hints.</td></tr>
+<tr><td>Questions</td><td>Answer only what was asked. If it isn’t in the case, say it doesn’t matter here, or make up something that fits.</td></tr>
+<tr><td>Silence</td><td>Wait ten seconds before you help.</td></tr>
+<tr><td>A wrong number</td><td>Say “could you check that?” and nothing about where the slip is.</td></tr>
+<tr><td>Lost for two turns</td><td>Give one small nudge, and write it down as a hint.</td></tr>
+<tr><td>Time’s up</td><td>Ask for a recommendation, even if the case isn’t finished.</td></tr></table>
+<h3>Feedback that helps</h3>
+<ol class="steps">
+<li>The solver goes first: what went well, what didn’t.</li>
+<li>The giver names <b>one strength and two fixes</b>, each tied to a moment: “When I gave you the cost table, you read out every row.”</li>
+<li>Redo the weakest two minutes on the spot. Most of the learning happens here.</li>
+</ol>
+<div class="tip"><b>How often?</b> Three partner cases a week beat ten in the last weekend. Change partners now and then, because you get used to one person’s hints.</div>` },
+    { id: "fit", title: "Personal fit questions", min: 6, html: `
+<p class="lead">Most consulting interviews also spend time on you. A strong case can’t save a vague answer to “Why consulting?”</p>
+<h3>Four questions to prepare</h3>
+<table class="t"><tr><th>Question</th><th>What they want to hear</th><th>Common miss</th></tr>
+<tr><td>Tell me about yourself</td><td>Two minutes: where you are now, two or three things that led you here, and why this job</td><td>Reading out the CV</td></tr>
+<tr><td>Why consulting, and why us?</td><td>A reason from your own experience, and something true of this firm, such as people you’ve met or work you’ve read about</td><td>“I like solving problems”, and nothing else</td></tr>
+<tr><td>A time you led, disagreed or failed</td><td>One real story: what you did, and what changed</td><td>“We did this, we did that”</td></tr>
+<tr><td>Any questions for us?</td><td>Something you can’t find on the website</td><td>“No”</td></tr></table>
+<h3>Build a story in four parts</h3>
+<ol class="steps">
+<li><b>The situation,</b> in 15 seconds.</li>
+<li><b>What made it hard.</b></li>
+<li><b>What you did, and why.</b> This is the longest part.</li>
+<li><b>The result,</b> with a number if you have one, and what you’d do differently.</li>
+</ol>
+<div class="say"><b>Say it like this</b><p>“Three weeks before our college fest, the main sponsor pulled out. I was running sponsorship with two juniors. Instead of chasing one big cheque, I split the gap into ten small packages, and we called forty local businesses in four days. We raised 80% of the target and cut the rest from the stage budget. Next time I’d line up a back-up sponsor in the first month.”</p></div>
+<h3>Six stories cover most questions</h3>
+<p>Leading a team, persuading someone who disagreed, a failure, a tight deadline, a difficult colleague, and something you started. Each one can answer several questions.</p>
+<ul class="bul">
+<li>Say “I” for what you did and “we” for what the team did.</li>
+<li>Keep it true. Interviewers dig three or four questions deep.</li>
+<li>Practise out loud, but not word for word. A memorised answer sounds like one.</li>
+<li>Stop after about two minutes and let them ask.</li>
+</ul>
+<div class="tip"><b>McKinsey goes deepest here.</b> Its personal experience interview can spend ten minutes on one story, so know the details: who said what, and what you were thinking.</div>` }
   ]
 });
 
@@ -188,14 +248,20 @@ LEARN.push({
 <li><b>Contribution per unit</b> = price − variable cost per unit. Contribution margin % = contribution ÷ price.</li>
 <li><b>The P&amp;L cascade:</b> revenue → COGS → gross profit → operating expenses (SG&amp;A, R&amp;D) → EBITDA → depreciation and amortisation → EBIT → interest → tax → PAT (net profit).</li>
 <li><b>Operating leverage.</b> High-fixed-cost businesses such as airlines, telecom, hotels and steel are very sensitive to volume and utilisation.</li></ul>
-<div class="say"><b>Worked example</b><p>A stadium kiosk sells 1,000 drinks a month at ₹100. Variable cost is ₹40 a drink and fixed cost ₹30,000 a month. Contribution is ₹60 × 1,000 = ₹60,000, so profit = ₹60,000 − ₹30,000 = ₹30,000 a month. Break-even is ₹30,000 ÷ ₹60 = 500 drinks.</p></div>` },
+<div class="say"><b>Worked example</b><p>A stadium kiosk sells 1,000 drinks a month at ₹100. Variable cost is ₹40 a drink and fixed cost ₹30,000 a month. Contribution is ₹60 × 1,000 = ₹60,000, so profit = ₹60,000 − ₹30,000 = ₹30,000 a month. Break-even is ₹30,000 ÷ ₹60 = 500 drinks.</p></div>
+<h3>When price and volume both change</h3>
+<p>A shop sold 1,000 shirts at a margin of ₹40 each. It cut the price by ₹10 and sold 1,200. Profit went from ₹40,000 to ₹36,000, so it fell by ₹4,000. There are two right ways to split that fall:</p>
+<ul class="bul">
+<li><b>Price cut on the old volume, extra shirts at the new margin.</b> ₹10 × 1,000 is ₹10,000 lost. 200 × ₹30 is ₹6,000 gained. Together, ₹4,000 down.</li>
+<li><b>Price cut on the new volume, extra shirts at the old margin.</b> ₹10 × 1,200 is ₹12,000 lost. 200 × ₹40 is ₹8,000 gained. Together, ₹4,000 down.</li></ul>
+<div class="tip">Pick one way and stay with it. If you mix them, ₹12,000 lost and ₹6,000 gained makes ₹6,000, which isn’t the fall. Say which volume you used, so that your interviewer can follow.</div>` },
     { id: "invest", title: "Break-even, payback, ROI, ROCE and NPV", min: 6, topic: "fundamentals", html: `
 <table class="t">
 <tr><th>Tool</th><th>Formula</th><th>Use it for</th></tr>
 <tr><td>Break-even volume</td><td>Fixed costs ÷ contribution per unit</td><td>Launches, entry, pricing floors</td></tr>
 <tr><td>Payback period</td><td>Investment ÷ annual cash flow</td><td>Quick go/no-go on an investment</td></tr>
 <tr><td>ROI</td><td>Gain ÷ investment</td><td>Comparing options</td></tr>
-<tr><td>ROCE</td><td>EBIT ÷ capital employed</td><td>Capital-heavy businesses (see IIM A's textile retail case)</td></tr>
+<tr><td>ROCE</td><td>EBIT ÷ capital employed</td><td>Capital-heavy businesses (see IIM A’s textile retail case)</td></tr>
 <tr><td>NPV</td><td>Σ cash flow<sub>t</sub> ÷ (1+r)<sup>t</sup> − investment</td><td>Investment decisions</td></tr>
 <tr><td>Perpetuity</td><td>Cash flow ÷ r (growing: CF ÷ (r − g))</td><td>Valuing stable cash flows</td></tr>
 <tr><td>IRR</td><td>The discount rate at which NPV = 0</td><td>PE and project returns</td></tr></table>
@@ -203,7 +269,7 @@ LEARN.push({
 <div class="tip">Annuity factors worth remembering at 10%: 5 years ≈ 3.8; 10 years ≈ 6.1; forever = 10.</div>` },
     { id: "metrics", title: "Customer and growth metrics", min: 5, topic: "growth", html: `
 <ul class="bul">
-<li><b>Market size</b> = customers × purchase frequency × price. <b>Market share</b> = our sales ÷ market sales. Relative share = ours ÷ the largest competitor's.</li>
+<li><b>Market size</b> = customers × purchase frequency × price. <b>Market share</b> = our sales ÷ market sales. Relative share = ours ÷ the largest competitor’s.</li>
 <li><b>Penetration</b> = users ÷ target population. <b>Replacement demand</b> = installed base ÷ product life.</li>
 <li><b>CAGR</b> = (end ÷ start)<sup>1/years</sup> − 1. The rule of 72: years to double ≈ 72 ÷ growth %.</li>
 <li><b>Unit economics.</b> ARPU (revenue per user), AOV (average order value), CAC (acquisition cost per customer), churn, and LTV ≈ ARPU × gross margin ÷ churn rate. Healthy businesses aim for LTV/CAC above 3.</li>
@@ -233,7 +299,7 @@ LEARN.push({
     { id: "valuation", title: "Valuation and deal basics", min: 5, topic: "ma", html: `
 <ul class="bul">
 <li><b>Enterprise value</b> = equity value + debt − cash. Use EV/EBITDA and EV/Sales for businesses and P/E for equity.</li>
-<li><b>Ways to value:</b> trading comparables, precedent transactions, DCF (forecast free cash flow, discount at WACC, add a terminal value), and for start-ups, cost-to-duplicate or venture method (IIM C's VC case).</li>
+<li><b>Ways to value:</b> trading comparables, precedent transactions, DCF (forecast free cash flow, discount at WACC, add a terminal value), and for start-ups, cost-to-duplicate or venture method (IIM C’s VC case).</li>
 <li><b>Synergies.</b> Revenue (cross-sell, pricing, distribution reach) and cost (procurement, overheads, plant footprint). Subtract one-off integration costs. Revenue synergies are less certain.</li>
 <li><b>PE returns.</b> MOIC (money back ÷ money in) and IRR. Value comes from revenue growth, margin expansion, multiple expansion and leverage. Exits: IPO, strategic sale, secondary sale.</li></ul>
 <div class="say"><b>Quick check</b><p>A PE fund buys at ₹500 Cr and sells after 5 years at ₹1,000 Cr. MOIC is 2.0×, IRR ≈ 15% (2× in 5 years). Below a typical 20–25% hurdle, so they would want more growth or a lower entry price.</p></div>` }
@@ -250,7 +316,7 @@ LEARN.push({
 <li>Customers: segments, needs, behaviour, willingness to pay</li>
 <li>Competitors: shares, strategies, costs, likely reaction</li>
 <li>Context or collaborators: suppliers, distributors, regulation, trends</li></ul></li></ul></div>
-<p><b>3CP</b> adds <b>Product</b> (IIM A's tip for unconventional cases). Use it for open strategy questions, market entry and growth, and for a quick scan when no other framework fits.</p>
+<p><b>3CP</b> adds <b>Product</b> (IIM A’s tip for unconventional cases). Use it for open strategy questions, market entry and growth, and for a quick scan when no other framework fits.</p>
 <div class="warn">Keep it MECE. Customer and product questions overlap easily, so decide where each item lives.</div>` },
     { id: "fw-4p", title: "4P / 7P marketing mix", min: 3, topic: "npl", html: `
 <table class="t"><tr><th>P</th><th>Questions</th></tr>
@@ -260,7 +326,7 @@ LEARN.push({
 <tr><td>Promotion</td><td>Awareness, message, media mix, trade promotions</td></tr>
 <tr><td>People, Process, Physical evidence (services)</td><td>Staff quality, service process, ambience and touchpoints</td></tr></table>
 <p>Use it to diagnose a sales decline from the demand side, to design a launch or go-to-market plan, or to compare against a competitor that is winning.</p>` },
-    { id: "fw-porter", title: "Porter's five forces and barriers to entry", min: 4, topic: "market-entry", html: `
+    { id: "fw-porter", title: "Porter’s five forces and barriers to entry", min: 4, topic: "market-entry", html: `
 <div class="tree"><ul><li>Industry attractiveness<ul>
 <li>Rivalry: number and size of players, growth, differentiation, fixed costs</li>
 <li>Threat of new entrants: barriers (below)</li>
@@ -278,7 +344,7 @@ LEARN.push({
 <tr><td>Technological</td><td>Disruption, digital adoption, automation</td></tr>
 <tr><td>Environmental</td><td>Climate, pollution norms, ESG pressure</td></tr>
 <tr><td>Legal</td><td>Licensing, labour law, price controls, data rules</td></tr></table>
-<p>A handy split from the IIM A casebook: a problem is caused either by something inside the company's control or by something outside it, and PESTEL is the checklist for the outside causes. It is best for entering new countries and for spotting industry-wide shocks.</p>` },
+<p>A handy split from the IIM A casebook: a problem is caused either by something inside the company’s control or by something outside it, and PESTEL is the checklist for the outside causes. It is best for entering new countries and for spotting industry-wide shocks.</p>` },
     { id: "fw-valuechain", title: "Value chain and process mapping", min: 5, topic: "profitability", html: `
 <p class="lead">Lay out every step from raw material to after-sales, then hunt for the step where cost, delay or failure sits.</p>
 <div class="chain"><span>Demand planning</span><span>Procurement</span><span>Inbound logistics</span><span>Manufacturing</span><span>Storage</span><span>Outbound logistics</span><span>Sales and distribution</span><span>After-sales</span></div>
@@ -289,10 +355,10 @@ LEARN.push({
 <li><b>Airline:</b> booking → reaching the airport → airport processes → flight → baggage → loyalty</li></ul>
 <h3>Bottlenecks</h3>
 <p>In a process, output is limited by the slowest step. Dental clinic example (FMS): X-ray 2 min, develop 4 min, cleaning 24 min, exam 5 min, dentist 8 min. Cleaning is the bottleneck, so add cleaning capacity first.</p>` },
-    { id: "fw-journey", title: "Customer journey and the 4 A's", min: 4, topic: "profitability", html: `
+    { id: "fw-journey", title: "Customer journey and the 4 A’s", min: 4, topic: "profitability", html: `
 <div class="chain"><span>Need</span><span>Awareness</span><span>Accessibility</span><span>Affordability</span><span>Pre-purchase</span><span>Purchase</span><span>Post-purchase</span></div>
-<p>When volume or adoption falls, walk the journey and find where customers drop off. The <b>4 A's</b> are a compact version: Awareness, Availability, Affordability, Acceptability.</p>
-<div class="say"><b>From the casebooks</b><p>IIM A's low-cost airline: occupancy fell. Walking the journey (booking → reaching the airport → …) showed that reaching the new outskirts airport had become harder. Taxis dropped from 50% of trips to 10%, because cabs got no return fares.</p></div>
+<p>When volume or adoption falls, walk the journey and find where customers drop off. The <b>4 A’s</b> are a compact version: Awareness, Availability, Affordability, Acceptability.</p>
+<div class="say"><b>From the casebooks</b><p>IIM A’s low-cost airline: occupancy fell. Walking the journey (booking → reaching the airport → …) showed that reaching the new outskirts airport had become harder. Taxis dropped from 50% of trips to 10%, because cabs got no return fares.</p></div>
 <p>Use it for revenue decline, low uptake of a product or a public programme (for example vaccination), falling NPS, and app funnel drop-offs.</p>
 <div class="cases"></div>` },
     { id: "fw-matrices", title: "BCG and Ansoff matrices", min: 4, topic: "growth", html: `
@@ -318,9 +384,9 @@ LEARN.push({
 LEARN.push({
   id: "casetypes", title: "Case types", blurb: "How to crack each kind of case, with practice cases",
   lessons: [
-    { id: "mock-library", title: "Mock case library", min: 2, html: `
-<p class="lead">Worked mock interviews, written like the transcripts in consulting casebooks: the interviewer’s questions, a strong candidate’s answers, the exhibits and the maths, with coach’s notes on what makes each move work.</p>
-<p>Read one before you practise a case type, then try a fresh case of the same type in Practice. These cases were written for this dashboard; the companies are fictional.</p>
+    { id: "mock-library", title: "All written cases", min: 2, html: `
+<p class="lead">Full interviews, written like the transcripts in casebooks: the interviewer’s questions, a strong candidate’s answers, the exhibits and the maths, with coach’s notes on why each move works.</p>
+<p><b>Play a case before you read it.</b> It stops at every one of your turns and lets you answer first. The companies are made up, and the cases were written for this site.</p>
 <div class="mocklib"></div>` },
     { id: "profitability", title: "Profitability", min: 8, topic: "profitability", html: `
 <p class="lead">Profits or margins have fallen, or are below target. Find the root cause and recommend fixes. The problem can sit on the revenue side, the cost side, or both.</p>
@@ -336,7 +402,7 @@ LEARN.push({
 <ol class="steps"><li>Quantify the drop and split it between revenue and cost.</li><li>Segment to isolate where it happens (product, region, channel).</li><li>Compare with the past and with competitors.</li><li>Find the cause: customer journey for volume, value chain for cost, PESTEL for external shocks.</li><li>Recommend levers matched to the cause, with numbers.</li></ol>
 <h3>Usual suspects</h3>
 <p>Price war or discounting · mix shift to low-margin products · new competitor or substitute · lost distribution · quality or service failures · input cost spike · under-used capacity · regulation.</p>
-<div class="warn"><b>From IIM A's key learnings:</b> don't jump to costs before finishing the revenue story, and don't list ten revenue streams. Prioritise the main one.</div>
+<div class="warn"><b>From IIM A’s key learnings:</b> don’t jump to costs before finishing the revenue story, and don’t list ten revenue streams. Prioritise the main one.</div>
 <div class="cases"></div>` },
     { id: "cost", title: "Cost reduction", min: 6, topic: "profitability", html: `
 <p class="lead">The client wants to cut costs by X% or become cost-competitive. Map every cost, find the big and out-of-line ones, and pull the right levers.</p>
@@ -365,7 +431,7 @@ LEARN.push({
 <li>Economics: revenue = market size × achievable share × price; cost = fixed (set-up, capex) + variable; then break-even, payback, NPV against target</li>
 <li>Entry mode and risks: build, acquire, JV or partnership, licensing or franchise, exports; key risks and mitigation</li></ul></li></ul></div>
 <h3>Estimating market share (IIM A: three ways)</h3>
-<ol class="steps"><li>Ask the interviewer, based on a 4P comparison against competitors.</li><li>Use the client's own past launches elsewhere as an analogy.</li><li>Use competitors' entries in similar markets.</li></ol>
+<ol class="steps"><li>Ask the interviewer, based on a 4P comparison against competitors.</li><li>Use the client’s own past launches elsewhere as an analogy.</li><li>Use competitors’ entries in similar markets.</li></ol>
 <h3>Feasibility</h3>
 <p>Set up the value chain for that industry (FMCG: regulation → production → distribution → customer acquisition; tech start-up: regulation → platform → customer acquisition → supply acquisition). Probe the risks in each step and suggest fixes. Interviewers give extra credit for that.</p>
 <div class="tip">Most interviewers are satisfied with a reasoned go or no-go. Going further with a high-level plan for how to enter and win is what makes a case stand out.</div>
@@ -384,14 +450,14 @@ LEARN.push({
 <div class="tip"><b>Launch pricing:</b> skim (start high, then lower) when the product is differentiated and early adopters are price-insensitive. Penetrate (start low) for scale and network effects.</div>
 <div class="cases"></div>` },
     { id: "pricing", title: "Pricing", min: 7, topic: "pricing", html: `
-<p class="lead">Work out how to price a product: new or existing, with or without competitors. Start with the client's objective, because it drives the method.</p>
+<p class="lead">Work out how to price a product: new or existing, with or without competitors. Start with the client’s objective, because it drives the method.</p>
 <h3>Clarify</h3>
 <ul class="bul"><li>Objective: maximise profit, gain share, build access (for example for a drug), recover investment?</li><li>Product features and how new it is; competitors and substitutes.</li><li>Target segments; who pays; the supply chain and its margins.</li><li>Regulation (price controls), capacity, timeframe.</li></ul>
 <h3>Three lenses, then triangulate</h3>
 <div class="tree"><ul><li>Price<ul>
 <li>Cost-based (floor): unit cost + allocated fixed cost + target margin; break-even price</li>
 <li>Competitor-based: benchmark against substitutes, adjusted for differentiation</li>
-<li>Value-based (ceiling): customer's willingness to pay, the value created against the next-best alternative (savings, revenue, time)</li></ul></li></ul></div>
+<li>Value-based (ceiling): customer’s willingness to pay, the value created against the next-best alternative (savings, revenue, time)</li></ul></li></ul></div>
 <p>The price lands between the cost floor and the value ceiling. Where exactly depends on the objective, elasticity, competition, channel margins and regulation. IIM A suggests sketching the supply-demand trade-off.</p>
 <h3>Pricing models</h3>
 <p>Skimming · penetration · tiered or versioned · bundling · subscription · freemium · usage-based · dynamic or peak · segment-based (third-degree discrimination).</p>
@@ -399,7 +465,7 @@ LEARN.push({
 <div class="cases"></div>` },
     { id: "growth", title: "Growth strategy", min: 7, topic: "growth", html: `
 <p class="lead">The company wants X% growth. Align the target, check what the existing business can deliver, then find new sources of growth and test whether they are feasible.</p>
-<h3>Clarify (IIM A's key questions)</h3>
+<h3>Clarify (IIM A’s key questions)</h3>
 <ul class="bul"><li>How much growth, by when, in revenue or profit?</li><li>How fast is the industry growing? Is our target above it, so we must gain share?</li><li>Do we have the capacity, or do we need to invest? Any barriers or budget limits?</li></ul>
 <h3>Structure</h3>
 <div class="tree"><ul><li>Growth<ul>
@@ -416,7 +482,7 @@ LEARN.push({
 <h3>Structure</h3>
 <div class="tree"><ul><li>Should we do the deal?<ul>
 <li>Strategic rationale and fit</li>
-<li>Target attractiveness: the market (size, growth, profitability, competition) and the target's position (share, customers, capabilities, financials, management)</li>
+<li>Target attractiveness: the market (size, growth, profitability, competition) and the target’s position (share, customers, capabilities, financials, management)</li>
 <li>Synergies: revenue (cross-sell, pricing, distribution) and cost (procurement, overheads, footprint), minus integration costs</li>
 <li>Valuation and price: standalone value + synergies against the asking price; multiples, DCF, IRR for PE</li>
 <li>Risks and integration: culture, systems, regulation and antitrust, key people, customer churn; exit options for PE</li></ul></li></ul></div>
@@ -425,7 +491,7 @@ LEARN.push({
 <div class="tip"><b>The PE lens:</b> will we earn 20–25% IRR? Show the value-creation plan (growth, margin, multiple) and a credible exit.</div>
 <div class="cases"></div>` },
     { id: "unconventional", title: "Operations and unconventional cases", min: 7, topic: "unconventional", html: `
-<p class="lead">Process delays, capacity, supply chain, customer satisfaction, HR and pay, public policy, sports, social sector, even "help my unhappy friend". No standard framework fits. Thinking clearly does.</p>
+<p class="lead">Process delays, capacity, supply chain, customer satisfaction, HR and pay, public policy, sports, social sector, even “help my unhappy friend”. No standard framework fits. Thinking clearly does.</p>
 <h3>Approach (IIM A tips)</h3>
 <ol class="steps"><li>Never force-fit a framework. Understand the problem really well first.</li><li>Define the objective and how success is measured.</li><li>Break it into a formula (for example accidents = vehicles × km per vehicle × accident rate per km) or a process.</li><li>Bucket MECE: internal vs external, stakeholders, demand vs supply, people-process-technology.</li><li>Look at it both qualitatively and quantitatively. Compare with peers or competitors.</li><li>Use PESTEL for external causes.</li></ol>
 <h3>Toolbox</h3>
@@ -442,15 +508,15 @@ LEARN.push({
     { id: "g-method", title: "The guesstimate method", min: 5, topic: "guesstimate", html: `
 <p class="lead">A guesstimate tests structured thinking, comfort with numbers, sensible assumptions and sanity checks. It does not test whether you know the exact answer.</p>
 <ol class="steps">
-<li><b>Clarify scope.</b> Define the unit (number, volume or value?), the geography, the time period, and what is included. "Smart watches" might or might not include fitness bands.</li>
+<li><b>Clarify scope.</b> Define the unit (number, volume or value?), the geography, the time period, and what is included. “Smart watches” might or might not include fitness bands.</li>
 <li><b>Pick an approach.</b> Demand side (users × usage) or supply side (outlets × capacity × utilisation). Individual vs household. Or a bottleneck.</li>
 <li><b>Lay out the equation tree</b> before any numbers, with MECE segments. Talk the interviewer through it.</li>
-<li><b>Assume round, defensible numbers</b> and say why: "about 1 in 3 urban adults…".</li>
+<li><b>Assume round, defensible numbers</b> and say why: “about 1 in 3 urban adults…”.</li>
 <li><b>Calculate cleanly.</b> Keep units, round as you go, write intermediate results.</li>
 <li><b>Sanity-check and conclude.</b> Use a second approach, a per-person check or a known benchmark. State the answer, a range, and the assumptions that move it most.</li></ol>
-<div class="say"><b>Say it like this</b><p>"Before I start: are we estimating units sold or value, and for which year? … I'll take a demand-side approach: urban and rural population, filtered by age and income, times adoption and replacement cycle. Then I'll cross-check with a supply-side view."</p></div>
+<div class="say"><b>Say it like this</b><p>“Before I start: are we estimating units sold or value, and for which year? … I’ll take a demand-side approach: urban and rural population, filtered by age and income, times adoption and replacement cycle. Then I’ll cross-check with a supply-side view.”</p></div>
 <div class="two"><div><h3>Do</h3><ul class="bul"><li>Take about a minute to structure</li><li>State every assumption out loud</li><li>Keep numbers simple and round</li><li>Mention seasonality and peak or off-peak where relevant</li></ul></div>
-<div><h3>Don't</h3><ul class="bul"><li>Start multiplying before the tree is agreed</li><li>Use false precision ("23.7%")</li><li>Mix up per day, per month and per year</li><li>Skip the sanity check</li></ul></div></div>
+<div><h3>Don’t</h3><ul class="bul"><li>Start multiplying before the tree is agreed</li><li>Use false precision (“23.7%”)</li><li>Mix up per day, per month and per year</li><li>Skip the sanity check</li></ul></div></div>
 <div class="cases"></div>` },
     { id: "g-approach", title: "Approaches and segmentation", min: 6, topic: "guesstimate", html: `
 <div class="two"><div><h3>Top-down (start from a universe)</h3><p>Start from the broadest population, then apply filters (urban or rural, age 18+, users) until you reach the target. MDI calls this the supply-side or top-down approach.</p></div>
@@ -465,8 +531,8 @@ LEARN.push({
 <h3>Useful patterns</h3>
 <ul class="bul"><li><b>Replacement:</b> annual sales = installed base ÷ product life + first-time buyers</li><li><b>Capacity:</b> output = capacity × utilisation (multiplex seats, toll booths, runway slots)</li><li><b>Time-unit consistency:</b> days vs weeks vs years; weekdays vs weekends; peak vs off-peak</li><li><b>Occupancy</b> for hotels, flights, theatres, buses</li></ul>` },
     { id: "g-ex1", title: "Worked example: smartwatch market (demand side)", min: 6, topic: "guesstimate", html: `
-<p class="lead">"Estimate the annual market for smartwatches in India, in value."</p>
-<p><b>Clarify:</b> the year's sales in value, all brands, fitness bands included, India.</p>
+<p class="lead">“Estimate the annual market for smartwatches in India, in value.”</p>
+<p><b>Clarify:</b> the year’s sales in value, all brands, fitness bands included, India.</p>
 <table class="t">
 <tr><th>Step</th><th>Urban</th><th>Rural</th></tr>
 <tr><td>Population (140 Cr; 35:65 split)</td><td>49 Cr</td><td>91 Cr</td></tr>
@@ -479,7 +545,7 @@ LEARN.push({
 <p><b>What moves the answer:</b> urban adoption rate and average price. Say so when you conclude.</p>
 <div class="cases"></div>` },
     { id: "g-ex2", title: "Worked example: toll plaza revenue (capacity)", min: 6, topic: "guesstimate", html: `
-<p class="lead">"Estimate the daily revenue of a busy 16-lane toll plaza on an urban expressway."</p>
+<p class="lead">“Estimate the daily revenue of a busy 16-lane toll plaza on an urban expressway.”</p>
 <p><b>Clarify:</b> both directions; two-wheelers are exempt; open 24 hours; toll is the only revenue.</p>
 <ol class="steps">
 <li><b>Capacity per booth:</b> with FASTag, about one vehicle every 10 seconds, so 360 vehicles an hour at full load.</li>
@@ -544,17 +610,17 @@ LEARN.push({
     { id: "m-growth", title: "Percentages, growth and mix", min: 5, topic: "fundamentals", html: `
 <ul class="bul">
 <li><b>% change vs percentage points:</b> margin from 10% to 12% is +2 pp, which is +20%.</li>
-<li><b>Ups and downs don't cancel:</b> +25% then −20% returns to the start (80 → 100 → 80).</li>
+<li><b>Ups and downs don’t cancel:</b> +25% then −20% returns to the start (80 → 100 → 80).</li>
 <li><b>Markup vs margin:</b> markup is on cost, margin is on price. A 50% markup is a 33% margin; a 25% markup is a 20% margin.</li>
 <li><b>Weighted averages and mix:</b> blended margin = Σ share × margin. When the sales mix shifts towards low-margin products, total margin falls even if no single margin changes. This is a classic profitability root cause.</li>
 <li><b>Elasticity in revenue:</b> price −10% with elasticity −1.5 gives volume +15%, so revenue changes by 0.9 × 1.15 = 1.035, i.e. +3.5%.</li>
 <li><b>CAGR:</b> 100 → 150 in 4 years ≈ 10.7% a year (1.1<sup>4</sup> ≈ 1.46).</li></ul>` },
     { id: "m-charts", title: "Reading charts and exhibits", min: 4, topic: "fundamentals", html: `
 <ol class="steps"><li><b>Orient:</b> read the title, units, time period, axes and legend aloud.</li><li><b>Scan:</b> where is the biggest change, the outlier, or the gap against competitors?</li><li><b>Quantify:</b> by how much, and what share of the problem does it explain?</li><li><b>So what:</b> link it to the objective and your hypothesis, then say what you want to look at next.</li></ol>
-<div class="warn"><b>Traps:</b> axes that don't start at zero, mixed units (₹ vs %), shares vs absolute numbers, averages hiding segments, and correlation vs causation.</div>
-<div class="say"><b>Say it like this</b><p>"This shows monthly sales by region over two years, in ₹ crore. The north fell from 40 to 25, about 80% of the total decline, while the others are flat. So the problem is concentrated in the north. Do we know whether we lost distributors or customers there?"</p></div>` },
+<div class="warn"><b>Traps:</b> axes that don’t start at zero, mixed units (₹ vs %), shares vs absolute numbers, averages hiding segments, and correlation vs causation.</div>
+<div class="say"><b>Say it like this</b><p>“This shows monthly sales by region over two years, in ₹ crore. The north fell from 40 to 25, about 80% of the total decline, while the others are flat. So the problem is concentrated in the north. Do we know whether we lost distributors or customers there?”</p></div>` },
     { id: "m-drills", title: "Quick maths drills", min: 8, topic: "fundamentals", html: `
-<p class="lead">Try each one in your head in under 30 seconds, then open the answer.</p>
+<p class="lead">Try each one in your head in under 30 seconds, then open the answer. For new questions every time, do a <a href="#maths">maths sprint</a>.</p>
 <ol class="drills">
 <li>18% of 450 <details><summary>Answer</summary>81</details></li>
 <li>₹3.6 Cr a year, per month? <details><summary>Answer</summary>₹30 lakh</details></li>

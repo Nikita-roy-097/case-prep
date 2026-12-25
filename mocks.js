@@ -1,5 +1,5 @@
-// Mock cases for the case prep dashboard (public edition).
-// Original worked examples written for this dashboard, in the style of consulting-club casebook transcripts.
+// Mock cases for CaseKraft.
+// Original worked examples written for this site, in the style of consulting-club casebook transcripts.
 // None of the text comes from a casebook. Companies are fictional.
 // flow lines: ['i', text] interviewer, ['c', text] candidate, ['n', text] coach's note; a third item names an exhibit shown after the line.
 // lesson: show this mock on that lesson only (otherwise it shows on every lesson with the same topic).
@@ -525,6 +525,200 @@ window.MOCKS = [
     "Split by time when demand varies, such as weekdays and weekends.",
     "Include every revenue stream the question covers, such as food and advertising.",
     "Close by naming the assumptions your answer is most sensitive to."
+  ]
+},
+
+{
+  id: "hotel", topic: "profitability", title: "A fuller hotel that earns less",
+  difficulty: "Challenging", style: "Interviewer-led", industry: "Hotels and hospitality", minutes: 30,
+  prompt: "Your client owns a 100-room hotel in Jaipur. Over two years occupancy has risen from 60% to 75%, yet yearly profit has fallen from about ₹2.4 crore to ₹1.5 crore. The owner is puzzled: how can a fuller hotel earn less?",
+  exhibits: {
+    e1: { title: "Exhibit 1: The hotel, then and now", head: ["Item", "Two years ago", "Today"], rows: [["Occupancy", "60%", "75%"], ["Average room rate", "₹6,000", "₹4,800"], ["Cost to serve one occupied room", "₹1,500", "₹1,500"], ["Fixed costs a year", "₹7.5 crore", "₹7.5 crore"]] },
+    e2: { title: "Exhibit 2: Weekends and weekdays", head: ["Nights", "Occupancy then", "Rate then", "Occupancy now", "Rate now"], rows: [["Weekend (2 a week)", "90%", "₹8,000", "100%", "₹6,100"], ["Weekday (5 a week)", "48%", "₹4,500", "65%", "₹4,000"]] }
+  },
+  flow: [
+    ["i", "Before we look at any data, what could make a fuller hotel less profitable?"],
+    ["c", "Profit is revenue minus costs, and both move as a hotel fills up.\n\nRevenue: rooms × occupancy × room rate, plus food and events. Occupancy is up, so the room rate may have fallen, or guests may be spending less on food and events.\nCosts: every extra guest brings cleaning, laundry, breakfast and booking commission, so serving more guests costs more even at the same price. Fixed costs such as salaries could have risen too.\n\nMy guess is that the hotel bought its occupancy with lower prices, so I’d check the room rate first."],
+    ["i", "Good guess. Here are the numbers. What do they tell you?", "e1"],
+    ["c", "Let me work per night. Two years ago: 60 rooms × ₹6,000 = ₹3.6 lakh. Today: 75 rooms × ₹4,800 = ₹3.6 lakh. So the extra 15 rooms a night brought in no extra revenue at all.\n\nThey did bring cost: 15 × ₹1,500 = ₹22,500 a night, about ₹82 lakh a year. Fixed costs are flat, so this explains the whole fall in profit."],
+    ["n", "Occupancy × room rate is the number to check in any hotel case. Here it is ₹3,600 per available room in both years, which tells you at once that the extra guests added nothing."],
+    ["i", "So was cutting prices a mistake?"],
+    ["c", "On average, yes, but an average can hide things. A leisure city like Jaipur fills up at weekends and empties on weekdays. A discount on a night that would have sold anyway is wasted, while a discount on a quiet night may pay for itself. Could I see weekends and weekdays separately?"],
+    ["i", "Here you go. Compare the two.", "e2"],
+    ["c", "I’ll use contribution per available room: occupancy × (rate − ₹1,500).\n\nWeekend: before, 90% × ₹6,500 = ₹5,850. Now, 100% × ₹4,600 = ₹4,600. We lose ₹1,250 a room each night.\nWeekday: before, 48% × ₹3,000 = ₹1,440. Now, 65% × ₹2,500 = ₹1,625. We gain ₹185 a room each night.\n\nSo the weekday discount works. The weekend discount is what hurts."],
+    ["n", "The average said that discounts failed. Splitting by type of night showed that one works and one doesn’t. Segment before you judge."],
+    ["i", "Why would the manager discount weekends when the hotel was already 90% full?"],
+    ["c", "I’d ask how the manager is paid. If the bonus depends on occupancy, filling the last few weekend rooms is the easiest way to earn it, whatever the rate. It could also be an old discount that nobody has reviewed, or a reaction to a new competitor. What do we know?"],
+    ["i", "The manager’s bonus is tied to occupancy. So what would you tell the owner to do?"],
+    ["c", "Three steps.\n\nFirst, take the weekend rate back towards ₹8,000. Returning to the old weekend numbers is worth ₹1,250 × 100 rooms × 2 nights × 52 weeks, about ₹1.3 crore a year.\nSecond, keep the weekday discount, because it earns more than the old price did.\nThird, tie the manager’s bonus to profit per available room instead of occupancy, so this doesn’t happen again."],
+    ["i", "What could go wrong?"],
+    ["c", "Guests have got used to ₹6,100, so a sudden jump could push bookings to rivals. I’d raise the rate in steps over a few weekends, add something guests notice, such as breakfast, and watch weekend occupancy. We can afford to lose some guests: at ₹8,000 the hotel needs only about 71% weekend occupancy to earn what it earns today, because ₹4,600 ÷ ₹6,500 is 71%."],
+    ["i", "Last thing: thirty seconds for the owner."],
+    ["c", "Your hotel is fuller but earns about ₹82 lakh less, because it filled rooms by cutting prices and each extra guest costs ₹1,500 to serve. The weekday discount pays for itself; the weekend one doesn’t. Take weekend rates back towards ₹8,000 in steps, keep the weekday offer, and pay the manager on profit per room. That is worth about ₹1.3 crore a year, which takes profit above where it was two years ago."]
+  ],
+  takeaways: [
+    "Volume is not the goal. Check what each extra customer brings in after the cost of serving them.",
+    "An average can hide one good decision and one bad one. Split it before you judge.",
+    "Ask how people are paid. A bonus often explains an odd decision.",
+    "Give a break-even with a price rise: how much volume can we lose and still come out ahead?"
+  ]
+},
+
+{
+  id: "callcentre", topic: "profitability", lesson: "cost", title: "Taking ₹40 crore out of a bank’s call centre",
+  difficulty: "Challenging", style: "Candidate-led", industry: "Banking and fintech", minutes: 35,
+  prompt: "Your client is a private bank that spends ₹120 crore a year on its call centre. The new CEO wants to take ₹40 crore out within a year, without making customers unhappy. How would you do it?",
+  exhibits: {
+    e1: { title: "Exhibit 1: Why customers call", head: ["Reason", "Share of calls", "Minutes per call"], rows: [["Balance and statements", "40%", "4"], ["Failed payments", "25%", "8"], ["“Where is my request?”", "15%", "8"], ["Loans and new products", "10%", "6"], ["Lost cards and other", "10%", "6"]] },
+    e2: { title: "Exhibit 2: What the team has found", head: ["Reason", "Finding"], rows: [["Failed payments", "40% of these calls come from one faulty payment gateway, which can be replaced"], ["Balance and statements", "Half of these callers would use WhatsApp instead, at ₹2 a query"], ["“Where is my request?”", "Automatic status messages would end half of these calls"]] }
+  },
+  flow: [
+    ["c", "To recap: a private bank spends ₹120 crore a year on its call centre, and the CEO wants ₹40 crore out within a year, which is a third, without upsetting customers. How does the bank measure whether customers are happy, and is anything off limits, such as job cuts or moving the centre?"],
+    ["i", "They track the share of problems solved on the first call. Nothing is off limits, but the CEO doesn’t want headlines about lay-offs. The centre takes 2 crore calls a year, six minutes each on average, and a minute costs ₹10."],
+    ["c", "That gives me the cost as a formula: calls × minutes per call × cost per minute. 2 crore × 6 × ₹10 is ₹120 crore, so it ties up.\n\nThat leaves three levers. Fewer calls: fix what makes people call, or let them help themselves. Shorter calls: better tools for agents. Cheaper minutes: location, shifts and technology.\n\nI’d start with fewer calls, because a call that never happens saves its whole cost and leaves the customer happier. Do we know why people call?"],
+    ["n", "The formula does two jobs. It proves the ₹120 crore, and it gives three levers that don’t overlap."],
+    ["i", "We do. Where would you look first?", "e1"],
+    ["c", "Share of calls isn’t share of cost, so let me weigh by minutes.\n\nBalance and statements: 0.8 crore calls × 4 × ₹10 = ₹32 crore.\nFailed payments: 0.5 crore × 8 × ₹10 = ₹40 crore.\nRequest status: 0.3 crore × 8 × ₹10 = ₹24 crore.\nEverything else: ₹24 crore.\n\nFailed payments are a quarter of the calls but a third of the cost, so I’d start there. Balance checks and request status come next, because neither really needs a person."],
+    ["i", "The head of operations has a simpler idea: tell agents to finish every call in five minutes. Should we?"],
+    ["c", "On paper that saves 2 crore × 1 minute × ₹10 = ₹20 crore. But rushed calls leave problems unsolved, and people ring back. If that adds 20% more calls, we have 2.4 crore × 5 minutes × ₹10, which is ₹120 crore again. The saving disappears and customers are angrier. I’d rather remove the reason for the call."],
+    ["i", "Fair. Here is what the team has found about the three big reasons. What is it all worth?", "e2"],
+    ["c", "Failed payments: a new gateway removes 40% of 0.5 crore calls, so 0.2 crore calls × ₹80 = ₹16 crore.\nBalance checks: 0.4 crore calls drop from ₹40 to ₹2 each, saving about ₹15 crore.\nRequest status: 0.15 crore calls × ₹80 = ₹12 crore.\n\nTogether that is about ₹43 crore, just past the target, and none of it needs shorter calls or a cheaper location."],
+    ["i", "What happens to the agents?"],
+    ["c", "About a third fewer minutes means about a third fewer agents. Call centres usually lose a lot of staff every year anyway, so I’d stop hiring and let numbers fall naturally, and retrain some agents for loan and card enquiries. I’d check the yearly attrition rate before promising the CEO that nobody will be laid off."],
+    ["i", "What would you do first, and what could slip?"],
+    ["c", "The gateway first: it is the biggest saving, and it fixes a real problem for customers. Status messages next, because they are simple. WhatsApp balance checks third.\n\nThe risk is adoption. If only a quarter of balance callers switch instead of half, we lose nearly ₹8 crore and end up around ₹36 crore, short of the target. So I’d track calls per customer every week, and tell callers about WhatsApp while they wait."],
+    ["i", "Sum up for the CEO."],
+    ["c", "We can take about ₹43 crore out of the ₹120 crore call centre in a year by removing calls, not by rushing them. Replacing one faulty payment gateway saves ₹16 crore, moving half of balance checks to WhatsApp saves ₹15 crore, and automatic status messages save ₹12 crore. Customers face fewer problems, and the team can shrink without lay-offs if enough people leave on their own. I’d start on the gateway this month and report calls per customer every week."]
+  ],
+  takeaways: [
+    "Write the cost as a formula first. It checks the total and hands you your levers.",
+    "Rank by cost, not by count: a quarter of the calls was a third of the money.",
+    "Test the obvious idea with numbers before you turn it down.",
+    "Know which assumption could make you miss the target, and measure that one."
+  ]
+},
+
+{
+  id: "charging", topic: "market-entry", title: "Fast chargers at highway petrol pumps",
+  difficulty: "Challenging", style: "Candidate-led", industry: "Energy and utilities", minutes: 35,
+  prompt: "Your client is an oil company with 3,000 petrol pumps along India’s roads. It is thinking about adding fast chargers for electric cars at its pumps. Should it, and where?",
+  exhibits: {
+    e1: { title: "Exhibit 1: One fast charger", head: ["Item", "Value"], rows: [["Set-up cost", "₹20 lakh"], ["Electricity sold per car", "25 units"], ["Selling price", "₹20 a unit"], ["Power and payment costs", "₹10 a unit"], ["Fixed costs", "₹2 lakh a year"]] },
+    e2: { title: "Exhibit 2: The client’s pumps by type of road", head: ["Road", "Pumps", "Cars a day per charger", "Growth a year"], rows: [["Expressways near big cities", "300", "9", "30%"], ["Main highways between cities", "900", "4", "40%"], ["Other roads", "1,800", "1", "40%"]] }
+  },
+  flow: [
+    ["c", "So an oil company with 3,000 pumps wants to know whether to add fast chargers for electric cars, and where. What is it hoping for: profit from charging itself, or protection as drivers move away from petrol? And does it have a return in mind?"],
+    ["i", "Both, but each site has to stand on its own. It wants its money back within four years."],
+    ["c", "I’d look at four things.\n\nDemand: how many electric cars pass each kind of pump, and how many stop to charge.\nEconomics: what one charger costs and earns, and how many cars a day it needs.\nFit: who else is building chargers, and what the client brings, mainly locations, land and shops.\nRoll-out: which sites first, alone or with a partner, and the risks.\n\nI’d start with the economics of one charger, because that tells me how much traffic a site needs."],
+    ["i", "Good. Here is one fast charger. How many cars a day does it need?", "e1"],
+    ["c", "Each car brings 25 units × ₹10 of margin = ₹250. To pay back ₹20 lakh in four years, the charger must earn ₹5 lakh a year after fixed costs, so ₹7 lakh before them. ₹7 lakh ÷ ₹250 is 2,800 cars a year, about 8 a day."],
+    ["i", "Drivers wait about half an hour while the car charges. Does that change anything?"],
+    ["c", "It should help. People with half an hour to fill buy tea and snacks. If a driver spends ₹150 in our shop and the shop keeps 30%, that is another ₹45 a car. Each car is now worth ₹295, and the charger needs about 2,400 cars a year, so 6 to 7 a day. A rival with chargers in an empty car park doesn’t get that, so the shop is part of our edge."],
+    ["n", "Few candidates think beyond the charger. Asking what else the customer does while they wait turned a borderline site into a good one."],
+    ["i", "Here is the traffic across the client’s pumps. What would you do with it?", "e2"],
+    ["c", "I’d hold each group against the 6 to 7 cars a day we need.\n\nExpressways near big cities: 9 a day, so they pay back today. Start here.\nMain highways: 4 a day, growing 40% a year. That becomes 5.6 next year and 7.8 the year after, so they cross the line in about two years.\nOther roads: 1 a day. Even at 40% growth they need five or six years. Not now."],
+    ["i", "Suppose it puts two chargers at each of the 300 expressway pumps. What does that cost, and what does it earn?"],
+    ["c", "600 chargers × ₹20 lakh = ₹120 crore.\n\nEach one serves 9 cars × 365 days, about 3,300 cars a year. At ₹295 a car that is ₹9.7 lakh, less ₹2 lakh of fixed costs: ₹7.7 lakh. For 600 chargers, about ₹46 crore a year. Payback is ₹120 crore ÷ ₹46 crore, about 2.6 years, well inside the four-year limit."],
+    ["i", "What could break this plan?"],
+    ["c", "Three things. Traffic: rival chargers nearby would split it, and at 5 cars a day payback stretches to about six years. Reliability: a broken charger on a highway loses that driver for good, so uptime has to be in the maintenance contract. And technology: faster chargers will come, so I’d lay heavier power cables now and lease the chargers where we can."],
+    ["i", "Your recommendation?"],
+    ["c", "Yes, but only where the traffic already supports it. Put two fast chargers at each of the 300 expressway pumps: about ₹120 crore, paid back in around two and a half years with help from the shop. Get the 900 main-highway sites ready and add chargers as each reaches about 7 cars a day, probably in two years. Leave the other 1,800 for now. The first step is a six-month trial at 20 expressway pumps, to test the 9 cars a day and the spending in the shop."]
+  ],
+  takeaways: [
+    "Turn the client’s return target into a volume target. Then every site is a simple yes, no or later.",
+    "Look for the second source of income: here, what drivers buy while they wait.",
+    "Not one answer for 3,000 sites, but three: now, in two years, not yet.",
+    "Say what would break your plan, with the number at which it breaks."
+  ]
+},
+
+{
+  id: "streaming", topic: "pricing", title: "A cheaper streaming plan with adverts",
+  difficulty: "Challenging", style: "Interviewer-led", industry: "Media and entertainment", minutes: 30,
+  prompt: "Your client is a streaming service in India with 2 crore subscribers, who each pay ₹150 a month. It is considering a cheaper plan that shows adverts. Should it launch one, and at what price?",
+  exhibits: {
+    e1: { title: "Exhibit 1: What research expects at each price", head: ["Ad plan, a month", "New subscribers", "Today’s subscribers who switch to it"], rows: [["₹50", "80 lakh", "45%"], ["₹70", "60 lakh", "25%"], ["₹100", "30 lakh", "8%"]] }
+  },
+  flow: [
+    ["i", "What is the main tension in this decision?"],
+    ["c", "New money against lost money. A cheaper plan brings in people who won’t pay ₹150, and each of them adds a small fee plus advertising revenue. But some of today’s subscribers will move down to it, and each of those earns us less than before. The plan is worth launching only if the new viewers add more than the switchers take away.\n\nSo I’d want four numbers at each price: new subscribers, the share who switch, advertising revenue per viewer, and the cost of serving one more viewer. Beyond that, I’d think about the brand and what rivals charge."],
+    ["i", "Advertisers pay about ₹30 a month for each viewer on the ad plan, and serving any subscriber costs about ₹20 a month. If the ad plan costs ₹70, what does a new subscriber add, and what does a switcher cost us?"],
+    ["c", "A new subscriber pays ₹70, brings ₹30 from adverts and costs ₹20 to serve, so adds ₹80 a month.\n\nA switcher used to pay ₹150. Now they bring ₹70 + ₹30 = ₹100. It costs the same to serve them either way, so we lose ₹50 a month on each one."],
+    ["n", "The cost to serve cancels out for a switcher, because we pay it on either plan. Leaving it out, and saying why, is a sign of clear thinking."],
+    ["i", "Research gives us this. Which price would you choose?", "e1"],
+    ["c", "We have 2 crore subscribers, so the switchers are 90 lakh, 50 lakh and 16 lakh.\n\nAt ₹50: 80 lakh × ₹60 = ₹48 crore gained, and 90 lakh × ₹70 = ₹63 crore lost. Net: minus ₹15 crore a month.\nAt ₹70: 60 lakh × ₹80 = ₹48 crore gained, and 50 lakh × ₹50 = ₹25 crore lost. Net: plus ₹23 crore.\nAt ₹100: 30 lakh × ₹110 = ₹33 crore gained, and 16 lakh × ₹20, about ₹3 crore, lost. Net: plus ₹30 crore.\n\nOn these numbers ₹100 earns the most. And ₹50 loses money, even though it brings in the most new subscribers."],
+    ["i", "The head of advertising disagrees. She says ₹70 is better, because advertisers pay for scale. How would you test that?"],
+    ["c", "She has a point. At ₹70 the ad plan has 110 lakh viewers, 60 new and 50 switched. At ₹100 it has only 46 lakh. A bigger audience can charge advertisers more.\n\nSo I’d ask what would have to be true. If advertising rises from ₹30 to ₹40 a viewer at the ₹70 price, a new subscriber adds ₹90 and a switcher costs us ₹40. That is ₹54 crore minus ₹20 crore, so ₹34 crore a month, which beats ₹30 crore. The tipping point is about ₹36 a viewer. I’d ask a few large advertisers what they would pay for each audience size before choosing."],
+    ["n", "When someone senior disagrees, don’t defend your number. Find the condition under which they are right, then go and check it."],
+    ["i", "How would you stop your best subscribers from switching down?"],
+    ["c", "Make the difference matter to the people who would pay for it. Keep the best picture quality, downloads and several screens on the full plan, and limit the ad plan to one screen. Offer it first to people who have left or never joined, not on the home page of paying subscribers. And reward yearly subscribers for staying, since they are the most valuable."],
+    ["i", "So what do you tell the CEO?"],
+    ["c", "Launch the ad plan, but not at ₹50. At that price so many subscribers switch that we lose about ₹15 crore a month. At ₹100 we gain about ₹30 crore, and at ₹70 about ₹23 crore, or more if a bigger audience lifts advertising above ₹36 a viewer. I’d launch at ₹100 in two states for three months and test ₹70 in two others, with fewer features than the full plan. Then decide on the switching rate we actually see, and on what advertisers bid. Switching is the main risk, so that is the number to watch every week."]
+  ],
+  takeaways: [
+    "With a cheaper version, count two groups: who comes in, and who moves down.",
+    "The price that wins the most customers can be the one that loses money.",
+    "Use “what would have to be true?” to settle a disagreement with numbers.",
+    "Keep real differences between the plans, so that switching down costs the customer something."
+  ]
+},
+
+{
+  id: "highway", topic: "unconventional", title: "Halving deaths on a dangerous highway",
+  difficulty: "Challenging", style: "Candidate-led", industry: "Public sector and government", minutes: 30,
+  prompt: "A state government wants to halve the number of deaths on a 200-km highway within two years. Last year 240 people died on it. How would you help?",
+  exhibits: {
+    e1: { title: "Exhibit 1: Deaths last year, by cause", head: ["Cause", "Deaths"], rows: [["People crossing the road at 12 villages", "100"], ["Hitting parked or slow trucks, mostly at night", "60"], ["Speeding, and gaps in the divider", "50"], ["Other", "30"], ["Total", "240"]] },
+    e2: { title: "Exhibit 2: What can be done", head: ["Option", "Cost", "Effect"], rows: [["Safe crossing: underpass, lights, speed tables", "₹3 crore a village", "70% fewer deaths at that village"], ["Truck lay-bys, night patrols, reflectors", "₹8 crore", "60% fewer truck deaths"], ["Speed cameras, closed divider gaps", "₹8 crore", "50% fewer speeding deaths"], ["Four trauma ambulances", "₹6 crore", "15% fewer of the deaths that would still happen"]] }
+  },
+  flow: [
+    ["c", "The goal is to halve deaths on a 200-km highway, from 240 to 120 a year, within two years. Is the aim only deaths, or injuries too? Is there a budget? And has the number been rising?"],
+    ["i", "Deaths only. The budget is ₹40 crore. The number has been creeping up along with the traffic."],
+    ["c", "No standard framework fits, so I’d build a formula. Deaths = accidents × deaths per accident.\n\nAccidents depend on traffic, the road, the vehicles and how people drive. Deaths per accident depend on speed, on helmets and seat belts, and on how fast help arrives.\n\nTraffic will keep growing, so I’d set that aside and look for the places and causes where deaths bunch together. Do we know where and how people die on this road?"],
+    ["n", "A formula turns a sad, shapeless problem into parts you can act on, and it shows which part to leave alone."],
+    ["i", "We do. What do you notice?", "e1"],
+    ["c", "Crossing the road is the biggest cause: 100 of 240 deaths, about 42%, at only 12 places. Trucks are another 25% and speeding about 21%. So three causes explain almost 90% of deaths.\n\nMost of these are problems with the road, not only with behaviour. People have no safe way to cross, and trucks have nowhere to stop. So I’d fix the road before running a campaign that tells people to be careful. Are some of the 12 villages worse than others?"],
+    ["i", "Yes. Six of them account for 70 of the 100 deaths. Here are the options. Can you halve deaths within ₹40 crore?", "e2"],
+    ["c", "Everything would cost ₹36 crore for 12 villages plus ₹22 crore for the rest, so ₹58 crore. Too much. I’d take the six worst villages and everything else: ₹18 + 8 + 8 + 6 = ₹40 crore.\n\nVillages: 70 deaths × 70% = 49 saved.\nTrucks: 60 × 60% = 36.\nSpeeding: 50 × 50% = 25.\nThat is 110, leaving 130. The ambulances save 15% of those, about 20 more.\n\nIn total about 130 fewer deaths, a fall of 54%. So yes, the target fits the budget."],
+    ["n", "The ambulances come last, applied to the deaths that remain. Taking 15% of all 240 would count some lives twice."],
+    ["i", "Why not fix all 12 villages and drop something else?"],
+    ["c", "The other six villages would cost another ₹18 crore and save 30 × 70%, about 21 lives. The truck and speeding measures together cost ₹16 crore and save 61. So the money does far more there. I’d fix the remaining villages next, as soon as there is more budget."],
+    ["i", "The public works department says the underpasses will take three years. What now?"],
+    ["c", "Then I’d split the crossings into two parts. Speed tables, lights, painted crossings and a guard at school hours can go in within weeks and bring part of the benefit. The underpasses follow. I’d also bring the truck and speeding measures forward, and count deaths every month, so that we know early whether we are on the way to 120."],
+    ["i", "Summarise for the minister."],
+    ["c", "We can cut deaths from 240 to about 110 a year within the ₹40 crore budget. Three causes explain almost 90% of deaths, so spend there: safe crossings at the six worst villages, places for trucks to stop with patrols at night, and speed cameras with closed divider gaps. Four trauma ambulances save more of the people who are still hurt. The main risk is slow construction, so put in speed tables and lights this month and build the underpasses behind them."]
+  ],
+  takeaways: [
+    "When no framework fits, write the problem as a formula or a process.",
+    "Find where the problem bunches together: six villages held 70 of the 240 deaths.",
+    "Apply overlapping measures one after another, or you will count the same benefit twice.",
+    "Compare options by what each crore buys, not by which cause is biggest."
+  ]
+},
+
+{
+  id: "acs", topic: "guesstimate", title: "Air conditioners sold in Delhi in a year",
+  difficulty: "Moderate", style: "Candidate-led", industry: "Consumer durables", minutes: 15,
+  prompt: "Estimate how many air conditioners are sold in Delhi in a year.",
+  exhibits: {},
+  flow: [
+    ["c", "Do we count split and window units together, and both homes and businesses? And is it Delhi itself, or the whole capital region?"],
+    ["i", "Both types, homes and businesses, Delhi only. Leave out Gurugram and Noida."],
+    ["c", "I’ll build it from homes and then add businesses. Yearly sales are replacements of old ACs plus newly added ones. So I need three things: how many ACs there are today, how long one lasts, and how fast the total is growing.\n\nDelhi has about 2 crore people. At four to a household, that is 50 lakh households."],
+    ["i", "Go on. How many ACs do they own?"],
+    ["c", "I’ll split households by income.\n\nUpper, 15%: 7.5 lakh homes with about 2.5 ACs each, so 19 lakh.\nMiddle, 45%: 22.5 lakh homes. Half have ACs, 1.2 each on average, so 13.5 lakh.\nLower, 40%: 20 lakh homes, and 5% have one, so 1 lakh.\n\nThat is about 33 lakh ACs in homes."],
+    ["n", "Three income groups are enough. Seven would only add arithmetic, not accuracy."],
+    ["i", "And how many are bought in a year?"],
+    ["c", "An AC lasts about 10 years, so about 3.3 lakh are replaced each year. Hotter summers and rising incomes push the total up by perhaps 8% a year, which adds another 2.7 lakh. So homes buy about 6 lakh.\n\nBusinesses are shops, clinics, restaurants and small offices. Large buildings use central cooling, so I’ll leave those out. If businesses buy one AC for every four that homes buy, that is 1.5 lakh. Total: about 7.5 lakh a year."],
+    ["i", "Does that number make sense?"],
+    ["c", "Two checks. India now buys more than 1 crore room ACs a year. Delhi has about 1.5% of the people but is hotter and richer than average, so a share of 5% to 7% is plausible. And 7.5 lakh across 50 lakh households is one AC for every seven homes each year, which fits with better-off homes buying one every few years.\n\nI’d say 7.5 lakh, in a range of 6 to 9 lakh. The number that moves it most is how many middle-income homes own one."],
+    ["i", "Good."]
+  ],
+  takeaways: [
+    "For anything that lasts years: sales = replacements + growth in the number owned.",
+    "Split by the one thing that drives ownership. Here that is income.",
+    "Leave out what doesn’t belong, and say so: large buildings use central cooling.",
+    "End with a range and the assumption that moves it most."
   ]
 }
 

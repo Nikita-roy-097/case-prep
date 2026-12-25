@@ -1,7 +1,9 @@
-// Case prep dashboard (public edition): Learn, Practice (live AI mock interviews on AI-written cases), Progress.
-// No casebook text is included: each practice case is written fresh by Claude for the session.
-{
+// CaseKraft: lessons, live interviews, scorecards, recaps and progress.
+// views.js draws the home page, the written cases, the drills and the casebooks. chat.js is the doubt chat.
+// No casebook text is included: Claude writes each live case for that one interview.
+(() => {
 'use strict';
+const FAIR = window.CK_FAIR;   // fair.js: the checks that keep the interviewer and the scorecard fair
 
 /* ------------------------------ helpers ------------------------------ */
 const $ = (s, r = document) => r.querySelector(s);
@@ -22,24 +24,34 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 const avg = a => { const v = a.filter(x => typeof x === 'number' && isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
 const fmt1 = v => v == null ? '–' : (Math.round(v * 10) / 10).toFixed(1);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+// Browser storage, with a copy in memory for browsers that block it or run out of room.
+const MEM = {};
 const LS = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
-  del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } }
+  get(k, d) { let v = null; try { v = localStorage.getItem(k); } catch { /* blocked */ } try { return v ? JSON.parse(v) : k in MEM ? JSON.parse(MEM[k]) : d; } catch { return d; } },
+  set(k, v) { MEM[k] = JSON.stringify(v); try { localStorage.setItem(k, MEM[k]); delete MEM[k]; } catch { try { localStorage.removeItem(k); } catch { /* blocked */ } } },
+  del(k) { delete MEM[k]; try { localStorage.removeItem(k); } catch { /* blocked */ } }
 };
+// The same shuffle every time for the same seed, so answers don’t jump around: [[item, original position], …].
+function shuffled(list, seed) {
+  let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const rnd = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+  const a = list.map((x, i) => [x, i]);
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
 const stripHtml = h => String(h).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|li|tr|h3|div)>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/[ \t]+/g, ' ').replace(/\n\s+/g, '\n').trim();
 
 const TOPICS = [
-  { id: 'profitability', name: 'Profitability', note: 'Profit decline, cost reduction', lesson: 'profitability' },
-  { id: 'market-entry', name: 'Market entry', note: 'Enter a market or geography', lesson: 'market-entry' },
-  { id: 'pricing', name: 'Pricing', note: 'Price a product or service', lesson: 'pricing' },
-  { id: 'growth', name: 'Growth strategy', note: 'Grow revenue, diversify', lesson: 'growth' },
-  { id: 'ma', name: 'M&A and PE', note: 'Acquisitions, due diligence', lesson: 'ma' },
-  { id: 'npl', name: 'Product launch', note: 'New products, go-to-market', lesson: 'npl' },
-  { id: 'unconventional', name: 'Operations and unconventional', note: 'Process, public policy, abstract', lesson: 'unconventional' },
-  { id: 'guesstimate', name: 'Guesstimates', note: 'Market sizing and estimates', lesson: 'g-method' },
-  { id: 'fundamentals', name: 'Fundamentals', note: 'Concept drill: playbook, finance, maths', lesson: 'flow', drillOnly: true },
-  { id: 'mixed', name: 'Miscellaneous', note: 'A random mix of everything', lesson: 'how-to-use' }
+  { id: 'profitability', name: 'Profitability', note: 'Profits fell, or costs are too high', lesson: 'profitability' },
+  { id: 'market-entry', name: 'Market entry', note: 'A new country, city or segment', lesson: 'market-entry' },
+  { id: 'pricing', name: 'Pricing', note: 'What to charge, and why', lesson: 'pricing' },
+  { id: 'growth', name: 'Growth', note: 'Sell more, or something new', lesson: 'growth' },
+  { id: 'ma', name: 'M&A and PE', note: 'Should we buy it? At what price?', lesson: 'ma' },
+  { id: 'npl', name: 'Product launch', note: 'Bring something new to market', lesson: 'npl' },
+  { id: 'unconventional', name: 'Unconventional', note: 'Operations, public policy, odd problems', lesson: 'unconventional' },
+  { id: 'guesstimate', name: 'Guesstimates', note: 'Estimate a number from scratch', lesson: 'g-method' },
+  { id: 'fundamentals', name: 'Fundamentals', note: 'A spoken quiz on method, finance and maths', lesson: 'flow', drillOnly: true },
+  { id: 'mixed', name: 'Surprise me', note: 'Any type of case', lesson: 'how-to-use' }
 ];
 const TOPIC = Object.fromEntries(TOPICS.map(t => [t.id, t]));
 const CASE_TOPICS = TOPICS.filter(t => !t.drillOnly && t.id !== 'mixed').map(t => t.id);
@@ -52,20 +64,24 @@ const SKILLS = [
   { id: 'synthesis', name: 'Synthesis', lesson: 'synthesis' },
   { id: 'communication', name: 'Communication', lesson: 'dos' }
 ];
-const SRC_SHORT = s => String(s || '').replace('IIM Ahmedabad', 'IIM A').replace('IIM Bangalore ICON', 'IIM B').replace('IIM Calcutta', 'IIM C').replace('IIM Lucknow', 'IIM L').replace('IIM Udaipur', 'IIM U').replace('MDI Gurgaon', 'MDI').replace('FMS Delhi', 'FMS').replace(' (interview experiences)', ' · real interview');
+// How a case type reads in the middle of a sentence.
+const WORD = { profitability: 'profitability', 'market-entry': 'market entry', pricing: 'pricing', growth: 'growth', ma: 'M&A', npl: 'product launch', unconventional: 'unconventional', guesstimate: 'guesstimate' };
+const topicWord = id => WORD[id] || 'mixed';
+const aCase = id => id === 'guesstimate' ? 'a guesstimate' : (/^[uM]/.test(topicWord(id)) ? 'an ' : 'a ') + topicWord(id) + ' case';
 
 /* ------------------------------ state ------------------------------ */
 const S = {
-  view: 'learn', lesson: null, progressDay: null, recap: null, notesJob: null,
-  practice: { topic: 'profitability', mode: 'case', difficulty: '', industry: '', style: '', speed: 'quick' },
+  view: 'home', lesson: null, progressDay: null, recap: null, notesJob: null, score: null, selfFor: null, scoring: {},
+  practice: { topic: 'profitability', mode: 'case', difficulty: '', industry: '', style: '', speed: 'default' },
   run: null, busy: false, ctl: null, clockTimer: null
 };
-// Outside Claude (for example on GitHub Pages) there is no AI: point people to the Claude version instead.
 const IN_CLAUDE = !!window.claude?.use;
-const CLAUDE_URL = 'https://claude.ai/artifact/EunUYb7JVgRv44sYDgVWd9';
+// Outside Claude (for example on GitHub Pages) nothing on the page can talk to Claude. Put the address of the
+// shared Claude version here to have the site point to it. While it is empty, the site doesn’t mention one.
+const CLAUDE_URL = '';
 const AI = { fn: null, state: 'unknown' };
 AI.ready = new Promise(r => { AI.readyResolve = r; });
-const DICT = { d: null, listening: false, base: '' };
+const DICT = { d: null, listening: false, base: '', box: null };
 const Store = { db: null, uid: null, col: null, prefsDoc: null, notesCol: null, sync: 'off', pushed: false, sessions: [], learned: new Set(), notes: {}, loaded: false, readyResolve: null };
 Store.ready = new Promise(r => { Store.readyResolve = r; });
 
@@ -114,14 +130,18 @@ async function initStore() {
   Store.prefsDoc = db.doc('data/users/' + uid + '/prefs');
   Store.notesCol = Store.prefsDoc.collection('notes');
   Store.col.onSnapshot(snap => {
-    const remote = []; let prefs = null;
+    const remote = [], chats = []; let prefs = null;
     for (const d of snap.docs) {
       const x = d.data(); if (!x) continue;
-      if (x.kind === 'session') remote.push(x); else if (x.kind === 'prefs') prefs = x;
+      if (x.kind === 'session') remote.push(x); else if (x.kind === 'prefs') prefs = x; else if (x.kind === 'chat') chats.push(x);
     }
-    mergeRemote(remote, prefs);
+    mergeRemote(remote, prefs); Chat.merge(chats);
     if (snap.docs.length && Store.sync === 'unknown') { Store.sync = 'ok'; pillState(); }
-    if (!snap.metadata?.fromCache && !Store.pushed) { Store.pushed = true; pushMissing(new Set(remote.map(r => r.id))); }
+    if (!snap.metadata?.fromCache && !Store.pushed) {
+      Store.pushed = true;
+      const here = new Map(Store.sessions.map(s => [s.id, s]));
+      pushMissing(new Set(remote.filter(r => !(r.unscored && here.get(r.id) && !here.get(r.id).unscored)).map(r => r.id)), prefs);
+    }
   }, () => { /* the browser copy still works */ });
   Store.notesCol.onSnapshot(snap => {
     const n = { ...Store.notes }; let changed = false;
@@ -133,11 +153,20 @@ function mergeRemote(remote, prefs) {
   const byId = new Map(Store.sessions.map(s => [s.id, s]));
   const gone = new Set(LS.get('cpd.deleted', []));
   let changed = false;
-  for (const r of remote) if (!byId.has(r.id) && !gone.has(r.id)) { byId.set(r.id, r); changed = true; }
+  for (const r of remote) {
+    const mine = byId.get(r.id);
+    if (gone.has(r.id) || (mine && !(mine.unscored && !r.unscored && !S.scoring[r.id]?.busy))) continue;
+    byId.set(r.id, r); changed = true;
+  }
   if (changed) { Store.sessions = [...byId.values()].sort((a, b) => a.startedAt - b.startedAt); LS.set('cpd.sessions', Store.sessions); }
-  if (prefs && Array.isArray(prefs.learned)) {
-    const s = new Set([...Store.learned, ...prefs.learned]);
+  if (prefs) {
+    const s = new Set([...Store.learned, ...(Array.isArray(prefs.learned) ? prefs.learned : [])]);
     if (s.size !== Store.learned.size) { Store.learned = s; LS.set('cpd.learned', [...s]); changed = true; }
+    // Ticks from the plan, the drills and the quick checks: keep what either side has.
+    for (const k of ['plan', 'done', 'quiz']) {
+      const far = prefs[k] && typeof prefs[k] === 'object' ? prefs[k] : {}, near = LS.get('ck.' + k, {});
+      if (Object.keys(far).some(x => !(x in near))) { LS.set('ck.' + k, { ...far, ...near }); changed = true; }
+    }
   }
   if (changed) onDataChanged();
 }
@@ -147,11 +176,17 @@ async function remoteWrite(fn) {
   try { await fn(); if (Store.sync !== 'ok') { Store.sync = 'ok'; pillState(); } return true; }
   catch { if (Store.sync !== 'failed') { Store.sync = 'failed'; pillState(); } return false; }
 }
-async function pushMissing(remoteIds) {
+// Ticks and small choices, kept in one document next to the sessions.
+const prefsNow = () => ({ kind: 'prefs', learned: [...Store.learned], plan: LS.get('ck.plan', {}), done: LS.get('ck.done', {}), quiz: LS.get('ck.quiz', {}) });
+function savePrefs() { learnedWrite = learnedWrite.then(() => remoteWrite(() => Store.prefsDoc.set(prefsNow()))); }
+function keep(k, id, v) { const all = LS.get('ck.' + k, {}); if (v == null) delete all[id]; else all[id] = v; LS.set('ck.' + k, all); savePrefs(); }
+async function pushMissing(remoteIds, prefs) {
   for (const s of Store.sessions) {
     if (remoteIds.has(s.id)) continue;
     if (!(await remoteWrite(() => Store.col.doc(s.id).set(s)))) return;
   }
+  const p = prefsNow(), size = x => Object.keys(x || {}).length;
+  if (p.learned.length > (prefs?.learned?.length || 0) || ['plan', 'done', 'quiz'].some(k => size(p[k]) > size(prefs?.[k]))) savePrefs();
 }
 async function saveSession(rec) {
   await Store.ready;
@@ -170,10 +205,8 @@ async function deleteSession(id) {
 let learnedWrite = Promise.resolve();
 function setLearned(id, on) {
   const s = new Set(Store.learned); on ? s.add(id) : s.delete(id); Store.learned = s;
-  LS.set('cpd.learned', [...s]);
-  const body = { kind: 'prefs', learned: [...s] };
-  learnedWrite = learnedWrite.then(() => remoteWrite(() => Store.prefsDoc.set(body)));
-  renderLearnNav(); renderLessonMeta();
+  LS.set('cpd.learned', [...s]); savePrefs();
+  onDataChanged();
 }
 async function saveNote(day, text) {
   Store.notes = { ...Store.notes, [day]: text };
@@ -181,10 +214,14 @@ async function saveNote(day, text) {
   remoteWrite(() => Store.notesCol.doc(day).set({ text, at: Date.now() }));
 }
 function onDataChanged() {
-  if (S.view === 'progress') renderProgress();
-  if (S.view === 'practice' && !S.run) renderReco();
-  if (S.view === 'learn') { renderLearnNav(); renderLessonMeta(); }
-  if (S.view === 'recap') renderRecap();
+  const v = S.view;
+  if (v === 'progress') renderProgress();
+  if (v === 'practice') { if (S.run) renderOver(); else { renderReco(); renderResume(); } }
+  if (v === 'overview') renderOverview();
+  if (v === 'learn') { renderLearnNav(); renderLessonMeta(); }
+  if (v === 'recap') renderRecap();
+  if (v === 'score') renderScore();
+  Views.dataChanged(v);
 }
 
 /* ------------------------------ AI + dictation ------------------------------ */
@@ -198,44 +235,91 @@ async function initAI() {
 const AI_OFF = new Set(['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed']);
 function aiErrorText(e) {
   const c = e?.code;
-  if (AI_OFF.has(c)) return 'The AI interviewer isn’t available here (it needs your permission inside Claude). You can still practise with a friend.';
-  if (c === 'rate_limited') return e?.reason === 'usage_limit' ? 'You’ve reached your Claude usage limit for now. Try again later.' : 'Too many requests at once. Wait a moment, then retry.';
-  if (c === 'session_expired') return 'Your Claude session expired. Sign in again, then retry.';
-  if (c === 'refused') return 'Claude declined that message. Try rephrasing it.';
-  if (c === 'prompt_too_large') return 'This conversation got too long. Finish and score it.';
-  return 'Something went wrong reaching Claude. Retry when ready.';
+  if (AI_OFF.has(c)) return 'Claude isn’t available on this page. Open it while signed in to Claude, and allow it when it asks.';
+  if (c === 'rate_limited') return e?.reason === 'usage_limit' ? 'You’ve reached your Claude usage limit for now. Try again later.' : 'Too many requests at once. Wait a moment, then try again.';
+  if (c === 'session_expired') return 'Your Claude session has expired. Sign in again, then try once more.';
+  if (c === 'refused') return 'Claude didn’t answer that one. Try putting it another way.';
+  if (c === 'prompt_too_large') return 'This conversation has become too long. Finish here and start a new one.';
+  return 'Claude didn’t answer. Check your connection and try again.';
 }
+// One microphone for every answer box. DICT.box is the box you are speaking into.
 async function initDictation() {
   if (!window.claude?.use) return;
   let d = null; try { d = await claude.use('dictation'); } catch { d = null; }
   if (!d) return;
-  DICT.d = d; $('#mic').classList.remove('hide');
-  d.onPartial(({ text }) => { if (DICT.listening) $('#answer').value = (DICT.base ? DICT.base + ' ' : '') + text; });
-  d.onFinal(({ text }) => { DICT.base = (DICT.base ? DICT.base + ' ' : '') + text; $('#answer').value = DICT.base; });
+  DICT.d = d; document.body.classList.add('can-speak');
+  const put = t => { if (DICT.box?.isConnected) DICT.box.value = t; };
+  d.onPartial(({ text }) => { if (DICT.listening) put((DICT.base ? DICT.base + ' ' : '') + text); });
+  d.onFinal(({ text }) => { DICT.base = (DICT.base ? DICT.base + ' ' : '') + text; put(DICT.base); });
   d.onState(({ state }) => {
     DICT.listening = state === 'listening';
-    const m = $('#mic'); m.classList.toggle('on', DICT.listening); m.setAttribute('aria-pressed', String(DICT.listening)); m.textContent = DICT.listening ? 'Stop' : 'Speak';
+    for (const m of $$('.mic')) { const on = DICT.listening && $(m.dataset.for) === DICT.box; m.classList.toggle('on', on); m.setAttribute('aria-pressed', String(on)); m.textContent = on ? 'Stop' : 'Speak'; }
   });
+}
+function speak(btn) {
+  const d = DICT.d; if (!d) return;
+  if (DICT.listening) { d.stop().catch(() => {}); return; }
+  DICT.box = $(btn.dataset.for); DICT.base = DICT.box.value.trim();
+  d.start().catch(err => { if (err?.code === 'not_granted') document.body.classList.remove('can-speak'); });
+}
+// Stop listening and wait for the last words, then let go of the box so that nothing is typed into it later.
+async function stopSpeaking() {
+  if (DICT.listening) { try { await DICT.d.stop(); } catch { /* it had already stopped */ } }
+  DICT.box = null; DICT.base = '';
 }
 
 /* ------------------------------ router ------------------------------ */
-const VIEWS = ['learn', 'practice', 'progress', 'mock', 'recap'];
+// Addresses: #home #learn #lesson-<id> #practice #interview #play-<id> #mock-<id> #maths #structures #exhibits #guesstimates
+// (and one address for each drill) #casebooks #school-<name> #find-a-case #progress #score-<id> #recap-<id>
+const VIEWS = ['home', 'overview', 'learn', 'hub', 'practice', 'play', 'drill', 'books', 'finder', 'progress', 'mock', 'score', 'recap'];
+const ROUTES = { '': 'home', home: 'home', learn: 'overview', practice: 'hub', interview: 'practice', casebooks: 'books', 'find-a-case': 'finder', progress: 'progress' };
+const TAB = { overview: 'learn', learn: 'learn', hub: 'practice', practice: 'practice', play: 'practice', drill: 'practice', mock: 'practice', books: 'casebooks', finder: 'casebooks', progress: 'progress', score: 'progress', recap: 'progress' };
+const TITLES = { overview: 'Lessons', hub: 'Practice', practice: 'Live interview', books: 'Casebooks', finder: 'Case finder', progress: 'Your progress', score: 'Scorecard', recap: 'Recap' };
+let booted = false;
+// The drill that goes with a lesson, and how it is announced there.
+const DRILL_FOR = { flow: 'structures', mece: 'structures', 'm-charts': 'exhibits', 'm-mental': 'maths', 'm-growth': 'maths', 'm-drills': 'maths', pnl: 'maths', invest: 'maths', metrics: 'maths', 'g-method': 'guesstimates', 'g-approach': 'guesstimates', 'g-patterns': 'guesstimates', 'g-checks': 'guesstimates', 'g-data': 'guesstimates' };
+const DRILL_ROW = { structures: ['Pick the best structure', 'Eight short rounds, each with the reasons'], exhibits: ['Read a chart', 'Eight charts: say what matters, then do the sum'], maths: ['Maths sprint', 'Ten questions against the clock'], guesstimates: ['Guesstimates', '15 to work out yourself, then compare with ours'] };
 function route() {
-  const h = decodeURIComponent(location.hash.slice(1));
-  if (h.startsWith('lesson-') && LESSON[h.slice(7)]) { showView('learn'); openLesson(h.slice(7)); return; }
-  if (h.startsWith('mock-') && MOCK[h.slice(5)]) { showView('mock'); openMock(h.slice(5)); return; }
-  // Sessions may still be loading: the recap page renders once they arrive (onDataChanged).
-  if (h.startsWith('recap-') && h.length > 6) { S.recap = h.slice(6); showView('recap'); window.scrollTo({ top: 0 }); return; }
-  showView(VIEWS.includes(h) && h !== 'mock' && h !== 'recap' ? h : 'learn');
+  let h = ''; try { h = decodeURIComponent(location.hash.slice(1)); } catch { /* a broken link opens the home page */ }
+  const i = h.indexOf('-'), kind = i > 0 ? h.slice(0, i) : '', id = i > 0 ? h.slice(i + 1) : '';
+  if (kind === 'lesson' && LESSON[id]) return showView('learn', id);
+  if ((kind === 'mock' || kind === 'play') && MOCK[id]) return showView(kind, id);
+  // Sessions may still be loading: these two pages draw themselves again once they arrive (onDataChanged).
+  if ((kind === 'score' || kind === 'recap') && id) return showView(kind, id);
+  if (kind === 'school') return showView('books', id);
+  if (Views.isDrill(h)) return showView('drill', h);
+  showView(ROUTES[h] || 'home');
 }
-function showView(v) {
+function showView(v, id) {
+  if (S.view === 'play' && v !== 'play') Views.leavePlay();
+  // A finished interview stays on its page until you set up another one or go back to Practice.
+  if (v === 'hub' && S.run?.status === 'ended') S.run = null;
   S.view = v;
   for (const x of VIEWS) $('#v-' + x).classList.toggle('hide', x !== v);
-  $$('.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.v === v || (v === 'mock' && a.dataset.v === 'learn') || (v === 'recap' && a.dataset.v === 'progress') ? 'page' : 'false'));
-  if (v === 'learn') { if (!S.lesson) openLesson(LS.get('cpd.lesson', LESSONS[0]?.id) || LESSONS[0]?.id); else { renderLearnNav(); } }
-  if (v === 'practice') { if (S.run && S.run.status === 'done') S.run = null; renderPractice(); }
+  for (const a of $$('.tabs a')) { if (a.dataset.v === TAB[v]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  document.body.classList.toggle('running', v === 'play');
+  let title = TITLES[v] || '';
+  if (v === 'home') Views.home();
+  if (v === 'overview') renderOverview();
+  if (v === 'learn') { openLesson(id); title = LESSON[id].title; }
+  if (v === 'hub') Views.hub();
+  if (v === 'practice') { if (S.run?.status === 'live' && !S.run.msgs.some(m => m.r === 'c')) S.run.startedAt = Date.now(); renderPractice(); }
+  if (v === 'play') { Views.play(id); title = MOCK[id].title; }
+  if (v === 'drill') title = Views.drill(id);
+  if (v === 'books') Views.books();
+  if (v === 'finder') Views.finder();
   if (v === 'progress') renderProgress();
-  if (v === 'recap') renderRecap();
+  if (v === 'mock') { openMock(id); title = MOCK[id].title; }
+  if (v === 'score') { S.score = id; S.selfFor = null; renderScore(); }
+  if (v === 'recap') { S.recap = id; renderRecap(); }
+  document.title = (title ? title + ' · ' : '') + 'CaseKraft';
+  Chat.pageChanged();
+  if (!booted) return;
+  window.scrollTo(0, 0);
+  if (v === 'books' && id) { const s = document.getElementById('school-' + id); if (s) { s.scrollIntoView({ block: 'start' }); return; } }
+  if (v === 'practice' && S.run?.status === 'live') return;
+  const h1 = $$('#v-' + v + ' h1').find(x => x.offsetParent);
+  if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
 }
 
 /* ------------------------------ LEARN ------------------------------ */
@@ -243,50 +327,87 @@ let learnFilter = '';
 function renderLearnNav() {
   const q = learnFilter.trim().toLowerCase();
   const nav = $('#lesson-nav'); if (!nav) return;
+  const hit = l => !q || lessonText[LESSONS.findIndex(x => x.id === l.id)].includes(q);
   let html = '';
   for (const m of MODS) {
-    const ls = m.lessons.filter(l => !q || lessonText[LESSONS.findIndex(x => x.id === l.id)].includes(q));
-    if (!ls.length) continue;
-    html += `<div class="mod"><h4>${esc(m.title)}</h4>` + ls.map(l => `<a href="#lesson-${esc(l.id)}" aria-current="${l.id === S.lesson}"><span class="tick ${Store.learned.has(l.id) ? 'on' : ''}" aria-hidden="true">${Store.learned.has(l.id) ? '✓' : ''}</span><span>${esc(l.title)}</span></a>`).join('') + `</div>`;
+    const ls = m.lessons.filter(hit); if (!ls.length) continue;
+    html += `<div class="mod"><h4>${esc(m.title)}</h4>` + ls.map(l => `<a href="#lesson-${esc(l.id)}" aria-current="${l.id === S.lesson}">${tickHtml(Store.learned.has(l.id))}<span>${esc(l.title)}</span></a>`).join('') + `</div>`;
   }
-  nav.innerHTML = html || '<p class="muted">No lessons match.</p>';
-  const sel = $('#lesson-select');
-  sel.innerHTML = MODS.map(m => `<optgroup label="${esc(m.title)}">` + m.lessons.filter(l => !q || lessonText[LESSONS.findIndex(x => x.id === l.id)].includes(q)).map(l => `<option value="${esc(l.id)}" ${l.id === S.lesson ? 'selected' : ''}>${Store.learned.has(l.id) ? '✓ ' : ''}${esc(l.title)}</option>`).join('') + '</optgroup>').join('');
+  nav.innerHTML = html || '<p class="muted">No lesson mentions that.</p>';
+  $('#lesson-select').innerHTML = MODS.map(m => [m, m.lessons.filter(hit)]).filter(x => x[1].length).map(([m, ls]) => `<optgroup label="${esc(m.title)}">` + ls.map(l => `<option value="${esc(l.id)}" ${l.id === S.lesson ? 'selected' : ''}>${Store.learned.has(l.id) ? '✓ ' : ''}${esc(l.title)}</option>`).join('') + '</optgroup>').join('') || '<option>No lesson mentions that</option>';
+}
+// The contents page: every module with its lessons, and where you stopped.
+function renderOverview() {
+  const el = $('#overview'); if (!el) return;
+  const done = LESSONS.filter(l => Store.learned.has(l.id)).length;
+  const last = LESSON[LS.get('cpd.lesson', '')];
+  const next = last && !Store.learned.has(last.id) ? last : LESSONS.find(l => !Store.learned.has(l.id));
+  const min = LESSONS.reduce((a, l) => a + (l.min || 4), 0);
+  el.innerHTML = `<h1>Lessons</h1><p class="lead" style="max-width:40em">${LESSONS.length} short lessons, about ${Math.round(min / 60)} hours in all. You don’t need every one: the <a href="#lesson-plan">14-day plan</a> picks the ones that matter most.</p>
+  <div class="row" style="margin:0 0 8px"><div class="meter" style="flex:1 1 220px;max-width:420px" role="img" aria-label="${done} of ${LESSONS.length} lessons done"><i style="width:${done / LESSONS.length * 100}%"></i></div><span class="muted">${done} of ${LESSONS.length} done</span>${next ? `<a class="btn primary" href="#lesson-${esc(next.id)}">${done || last ? 'Go on with' : 'Start with'} “${esc(next.title)}”</a>` : ''}</div>
+  <div class="mods">${MODS.map(m => `<section class="modx"><h2>${esc(m.title)}</h2><p class="muted" style="margin:0">${esc(m.blurb)}</p><ol>${m.lessons.map(l => `<li><a href="#lesson-${esc(l.id)}">${tickHtml(Store.learned.has(l.id))}<span>${esc(l.title)}</span><span class="m">${l.min || 4} min</span></a></li>`).join('')}</ol></section>`).join('')}</div>`;
 }
 function openLesson(id) {
   const l = LESSON[id]; if (!l) return;
   S.lesson = id; LS.set('cpd.lesson', id);
-  const i = LESSONS.findIndex(x => x.id === id);
-  const prev = LESSONS[i - 1], next = LESSONS[i + 1];
+  const i = LESSONS.findIndex(x => x.id === id), prev = LESSONS[i - 1], next = LESSONS[i + 1];
   const el = $('#lesson');
-  el.innerHTML = `<div class="crumb">${esc(l.mod.title)} · ${i + 1} of ${LESSONS.length}</div><h1>${esc(l.title)}</h1><div class="lmeta" id="lmeta"></div><div class="lbody">${l.html}</div>
-  <div class="lnav">${prev ? `<a class="btn ghost" href="#lesson-${esc(prev.id)}">← ${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="btn dark" href="#lesson-${esc(next.id)}">${esc(next.title)} →</a>` : ''}</div>`;
-  for (const t of $$('.lbody table.t', el)) { if (t.closest('.two')) continue; const w = document.createElement('div'); w.className = 'tbl'; t.replaceWith(w); w.append(t); }
-  renderLessonMeta(); renderCaseChips(); renderMockLib(); renderLearnNav();
-  if (S.view === 'learn') { el.scrollIntoView({ block: 'start' }); window.scrollTo({ top: 0 }); }
+  el.innerHTML = `<div class="crumb"><a href="#learn">Lessons</a> · ${esc(l.mod.title)}</div><h1>${esc(l.title)}</h1><div class="lmeta" id="lmeta"></div><div class="lbody">${l.html}</div>
+  <nav class="lnav" aria-label="More lessons">${prev ? `<a class="btn ghost" href="#lesson-${esc(prev.id)}">← ${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="btn dark" href="#lesson-${esc(next.id)}">${esc(next.title)} →</a>` : ''}</nav>`;
+  for (const t of $$('.lbody table.t', el)) { if (t.closest('.two')) continue; const w = document.createElement('div'); w.className = 'tbl'; w.tabIndex = 0; w.setAttribute('role', 'region'); w.setAttribute('aria-label', 'Table'); t.replaceWith(w); w.append(t); }
+  let box = $('.cases', el);
+  if (!box) { box = document.createElement('div'); box.className = 'cases'; box.dataset.extra = '1'; $('.lbody', el).append(box); }
+  const quiz = document.createElement('section'); quiz.id = 'quiz'; box.before(quiz);
+  renderLessonMeta(); renderCaseChips(); renderMockLib(); renderQuiz(); renderLearnNav();
+  for (const p of $$('.planbox', el)) Views.plan(p);
 }
 function renderLessonMeta() {
   const l = LESSON[S.lesson]; const m = $('#lmeta'); if (!l || !m) return;
   const done = Store.learned.has(l.id);
-  const t = l.topic && TOPIC[l.topic];
-  m.innerHTML = `<span class="muted">About ${l.min || 4} min</span>` +
-    (t ? `<button class="btn small dark" type="button" data-act="practise-topic" data-topic="${esc(t.id)}">Practise: ${esc(t.name)}</button>` : '') +
-    `<button class="btn small ${done ? 'primary' : 'ghost'}" type="button" data-act="toggle-learned" aria-pressed="${done}">${done ? 'Done ✓' : 'Mark as done'}</button>`;
+  m.innerHTML = `<span class="muted">About ${l.min || 4} min</span><button class="btn small ${done ? 'dark' : 'ghost'}" type="button" data-act="toggle-learned" aria-pressed="${done}">${done ? 'Done ✓' : 'Mark as done'}</button>`;
+}
+// Two questions at the end of a lesson. Both right marks the lesson as done.
+function renderQuiz(focusQ) {
+  const box = $('#quiz'), qs = (window.QUIZ || {})[S.lesson]; if (!box) return;
+  if (!qs) { box.remove(); return; }
+  const got = LS.get('ck.quiz', {})[S.lesson] || {};
+  const n = Object.keys(got).length, right = Object.values(got).filter(k => k === 0).length;
+  box.className = 'quiz';
+  box.innerHTML = '<h2>Quick check</h2>' + qs.map(([q, opts, why], i) => {
+    const pick = got[i], seen = pick != null;
+    return `<div class="qz"><p id="qz-${i}" tabindex="-1">${esc(q)}</p><div class="opts" role="group" aria-labelledby="qz-${i}">` + shuffled(opts, S.lesson + i).map(([t, k]) => `<button type="button" class="opt${seen && k === 0 ? ' right' : seen && k === pick ? ' wrong' : ''}" data-act="quiz" data-q="${i}" data-k="${k}"${seen ? ' disabled' : ''}>${esc(t)}${seen && k === 0 ? `<span class="v">${pick === 0 ? 'Right' : 'This one is right'}</span>` : seen && k === pick ? '<span class="v">You chose this</span>' : ''}</button>`).join('') + `</div>${seen ? `<p class="why">${esc(why)}</p>` : ''}</div>`;
+  }).join('') + (n === qs.length ? `<div class="row"><b>${right === n ? 'Both right. This lesson is marked as done.' : right + ' of ' + n + ' right.'}</b><button class="btn small ghost" type="button" data-act="quiz-again">Try again</button></div>` : '');
+  if (focusQ != null) $('#qz-' + focusQ)?.focus({ preventScroll: true });
+}
+function answerQuiz(q, k) {
+  const id = S.lesson, got = { ...(LS.get('ck.quiz', {})[id] || {}), [q]: k };
+  keep('quiz', id, got);
+  if (Object.keys(got).length === window.QUIZ[id].length && Object.values(got).every(x => x === 0) && !Store.learned.has(id)) setLearned(id, true);
+  renderQuiz(q);
 }
 function renderCaseChips() {
-  const l = LESSON[S.lesson];
-  const topic = l && TOPIC[l.topic] && !TOPIC[l.topic].drillOnly && l.topic !== 'mixed' ? l.topic : null;
-  const mocks = lessonMocks(l);
-  for (const box of $$('#lesson .cases')) {
-    const mockHtml = mocks.length ? '<div class="chipsh">Read a mock case</div>' + mocks.map(mockChip).join('') + '<div class="chipgap"></div>' : '';
-    if (!topic) { box.innerHTML = mockHtml; continue; }
-    const what = topic === 'guesstimate' ? 'guesstimate' : TOPIC[topic].name.toLowerCase() + ' case';
-    box.innerHTML = mockHtml + '<div class="chipsh">Practise this</div>' + ['Easy', 'Moderate', 'Challenging'].map(d => `<button type="button" class="casechip" data-act="gen" data-topic="${esc(topic)}" data-diff="${d}"><span><b>${d} ${esc(what)}</b> <span class="m">Written fresh for you by the AI interviewer</span></span><span class="go">Start →</span></button>`).join('');
+  const l = LESSON[S.lesson], box = $('#lesson .cases'); if (!l || !box) return;
+  const topic = TOPIC[l.topic] && !TOPIC[l.topic].drillOnly && l.topic !== 'mixed' ? l.topic : null;
+  const rows = [], d = DRILL_FOR[l.id];
+  if (d) rows.push(rowLink('#' + d, DRILL_ROW[d][0], DRILL_ROW[d][1], 'Start'));
+  if (!box.dataset.extra) {
+    for (const m of lessonMocks(l).slice(0, 5)) rows.push(mockChip(m));
+    if (topic) {
+      const what = topic === 'guesstimate' ? 'guesstimate' : topicWord(topic) + ' case';
+      rows.push(`<button class="casechip" type="button" data-act="practise-topic" data-topic="${esc(topic)}"><span><b>A new ${esc(what)}, live</b><span class="m">Claude writes it, plays the interviewer and scores you at the end</span></span><span class="go">Set up</span></button>`);
+      const n = (window.CASES || []).filter(c => c[1] === topic).length;
+      if (n) rows.push(`<button class="casechip" type="button" data-act="find-type" data-type="${esc(topic)}"><span><b>${n} more in the casebooks</b><span class="m">Find one by level, sector or firm</span></span><span class="go">Find one</span></button>`);
+    }
   }
+  box.innerHTML = rows.length ? '<h2 class="chipsh">Practise this</h2>' + rows.join('') : '';
 }
 function mockChip(m) {
-  return `<a class="casechip" href="#mock-${esc(m.id)}"><span><b>${esc(m.title)}</b> <span class="m">${esc([m.difficulty, m.style].filter(Boolean).join(' · '))} · full transcript</span></span><span class="go">Read →</span></a>`;
+  const best = bestPlay(m.id);
+  return `<div class="casechip"><span><b>${esc(m.title)}</b><span class="m">${esc([m.difficulty, m.style, m.minutes + ' min'].filter(Boolean).join(' · '))}${best ? ` · you scored ${fmt1(best.overall)}` : ''}</span></span><span><a class="go" href="#play-${esc(m.id)}" aria-label="Play: ${esc(m.title)}">Play</a><a class="go" href="#mock-${esc(m.id)}" aria-label="Read: ${esc(m.title)}">Read</a></span></div>`;
 }
+const rowLink = (href, title, sub, go) => `<a class="casechip" href="${esc(href)}"><span><b>${esc(title)}</b><span class="m">${esc(sub)}</span></span><span class="go">${esc(go)}</span></a>`;
+const tickHtml = on => `<span class="tick ${on ? 'on' : ''}" aria-hidden="true">${on ? '✓' : ''}</span>${on ? '<span class="sr">Done: </span>' : ''}`;
+const bestPlay = id => Store.sessions.filter(s => s.mode === 'play' && s.caseId === id && s.overall != null).sort((a, b) => b.overall - a.overall)[0] || null;
 function renderMockLib() {
   for (const box of $$('#lesson .mocklib')) {
     const topics = [...new Set(MOCKS.map(m => m.topic))];
@@ -300,26 +421,24 @@ function exhibitHtml(x) {
 }
 function openMock(id) {
   const m = MOCK[id]; if (!m) return;
-  const from = S.lesson && LESSON[S.lesson] ? LESSON[S.lesson] : (LESSON[m.lesson] || LESSONS.find(l => l.mod.id === 'casetypes' && l.topic === m.topic) || LESSONS.find(l => l.topic === m.topic) || LESSONS[0]);
-  const next = MOCKS[(MOCKS.indexOf(m) + 1) % MOCKS.length];
+  const next = MOCKS[(MOCKS.indexOf(m) + 1) % MOCKS.length], guess = m.topic === 'guesstimate';
   const lines = m.flow.map(([who, text, ex]) => {
     if (who === 'n') return `<div class="mnote"><b>Coach’s note</b>${esc(text)}</div>`;
     const msg = `<div class="msg ${who === 'i' ? 'i' : 'c'}"><span class="who">${who === 'i' ? 'Interviewer' : 'Candidate'}</span><span>${esc(text)}</span></div>`;
     return msg + (ex && m.exhibits?.[ex] ? exhibitHtml(m.exhibits[ex]) : '');
   }).join('');
   const meta = [TOPIC[m.topic]?.name, m.difficulty, m.style, m.industry, m.minutes ? 'about ' + m.minutes + ' min' : ''].filter(Boolean).join(' · ');
-  $('#mock').innerHTML = `<div class="crumb"><a href="#lesson-${esc(from.id)}">← Back to ${esc(from.title)}</a></div>
-  <div class="kick">Mock case</div><h1>${esc(m.title)}</h1><p class="muted">${esc(meta)}</p>
-  <div class="mprompt"><b>${m.topic === 'guesstimate' ? 'The question' : 'The case'}</b>${esc(m.prompt)}</div>
-  <div class="tx" aria-label="Interview transcript">${lines}</div>
-  <h2>Key takeaways</h2><ul class="takeaways">${m.takeaways.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-  <div class="row" style="margin-top:22px"><button class="btn primary" type="button" data-act="gen" data-topic="${esc(m.topic)}" data-diff="${esc(m.difficulty)}">Practise a similar ${m.topic === 'guesstimate' ? 'guesstimate' : 'case'}</button><a class="btn ghost" href="#mock-${esc(next.id)}">Next mock case →</a><a class="btn ghost" href="#lesson-${esc(from.id)}">Back to the lesson</a></div>
-  <p class="muted" style="margin-top:14px">Written for this dashboard; the company is fictional.</p>`;
-  window.scrollTo({ top: 0 });
+  $('#mock').innerHTML = `<div class="crumb"><a href="#practice">← Practice</a></div><h1>${esc(m.title)}</h1><p class="muted">${esc(meta)}</p>
+  ${bestPlay(m.id) ? '' : `<div class="banner"><span>You learn more if you answer first and read afterwards.</span><a class="btn small primary" href="#play-${esc(m.id)}">Play this case</a></div>`}
+  <div class="mprompt"><b>${guess ? 'The question' : 'The case'}</b>${esc(m.prompt)}</div>
+  <div class="tx" role="group" aria-label="Interview transcript">${lines}</div>
+  <h2>What to take from it</h2><ul class="takeaways">${m.takeaways.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+  <div class="row" style="margin-top:24px"><a class="btn primary" href="#play-${esc(m.id)}">Play this case</a><button class="btn ghost" type="button" data-act="gen" data-topic="${esc(m.topic)}" data-diff="${esc(m.difficulty)}">A similar one, live</button><a class="btn ghost" href="#mock-${esc(next.id)}">Next case →</a></div>
+  <p class="credit">Written for CaseKraft. The company is made up.</p>`;
 }
 
 function setBankLine() {
-  $('#bank-line').textContent = 'Every case is written fresh for you by the AI interviewer, in the style of top MBA consulting casebooks. It runs it as a real back-and-forth: it shares data only when you ask for it, checks your maths, then scores you on seven skills.';
+  $('#bank-line').textContent = 'You get the prompt, ask your questions, build a structure and work through the numbers. The interviewer shares data only when you ask, checks your maths and pushes back. When it’s over, you can open a scorecard on seven skills and a recap of every answer.';
 }
 
 /* ------------------------------ CASE WRITER ------------------------------ */
@@ -368,6 +487,7 @@ LOGIC RULES (the case must hold up when a sharp candidate tests it)
 - If the cause lies outside the client, show that change as well. For example, if the client's own discount stayed flat while a rival discounted harder, an exhibit must give the rival's discount in both periods.
 - In a decision case (enter, price, buy, launch, grow), every insight must rest on specific numbers in the exhibits or the background.
 - Decide "answer_logic" first, then write exhibits that prove it. For each insight, cite the exact numbers behind it; if an insight has none, fix the data or drop the insight.
+- Work out "maths" from the exhibits, step by step, and check each result before you write it down. If a change can be split in more than one right way (a lower price with a bigger volume is the usual case), give each way with its figures and say that both are right.
 `;
   return `You write original practice ${guess ? 'guesstimates' : 'cases'} for MBA students preparing for consulting interviews at firms like McKinsey, BCG and Bain. Write ONE new ${guess ? 'guesstimate' : 'case'} for a live mock interview.
 
@@ -404,7 +524,7 @@ function normBrief(b, o) {
     clarifications: sarr(b.clarifications, 8).map(x => ({ q: sstr(x?.q, 240), a: sstr(x?.a, 480) })).filter(x => x.q && x.a),
     structure: sstr(b.structure, 1600), answerLogic: o.kind === 'guess' ? '' : sstr(b.answer_logic, 900),
     exhibits: sarr(b.exhibits, 4).map(x => ({ title: sstr(x?.title, 140), when: sstr(x?.share_when ?? x?.when, 240), content: sstr(x?.content, 1800) })).filter(x => x.content),
-    maths: sstr(b.maths, 1800), insights: sarr(b.insights, 5).map(insightStr).filter(Boolean),
+    maths: sstr(b.maths, 2600), insights: sarr(b.insights, 5).map(insightStr).filter(Boolean),
     recommendation: sstr(b.recommendation, 1000)
   };
 }
@@ -419,7 +539,7 @@ function briefText(b) {
   if (b.clarifications?.length) L.push('LIKELY CLARIFYING QUESTIONS:\n' + b.clarifications.map(x => `- Q: ${x.q}\n  A: ${x.a}`).join('\n'));
   if (b.structure) L.push('A STRONG STRUCTURE:\n' + b.structure);
   (b.exhibits || []).forEach((x, i) => L.push(`${x.title || 'Exhibit ' + (i + 1)}${x.when ? ' (share ' + x.when.replace(/^share\s+/i, '') + ')' : ''}:\n${x.content}`));
-  if (b.maths) L.push((guess ? 'WORKED ESTIMATE' : 'MATHS AND ANSWERS') + ':\n' + b.maths);
+  if (b.maths) L.push((guess ? 'WORKED ESTIMATE (one way to do it)' : 'MATHS AND ANSWERS (one route; other right routes count just as much)') + ':\n' + b.maths);
   if (b.answerLogic) L.push('THE LOGIC OF THE ANSWER (what the data proves):\n' + b.answerLogic);
   if (b.insights?.length) L.push((guess ? 'SANITY CHECKS' : 'KEY INSIGHTS') + ':\n' + b.insights.map(x => '- ' + x).join('\n'));
   if (b.recommendation) L.push((guess ? 'FINAL ESTIMATE' : 'STRONG RECOMMENDATION') + ':\n' + b.recommendation);
@@ -428,52 +548,58 @@ function briefText(b) {
 
 /* ------------------------------ PRACTICE: setup ------------------------------ */
 function renderPractice() {
-  const live = S.run && (S.run.status === 'live' || S.run.status === 'scoring');
-  $('#practice-setup').classList.toggle('hide', !!S.run);
-  $('#practice-run').classList.toggle('hide', !(S.run && S.run.status === 'live' && S.run.mode !== 'buddy'));
-  $('#practice-result').classList.toggle('hide', !(S.run && (S.run.status !== 'live' || S.run.mode === 'buddy')));
-  if (live && S.run.mode !== 'buddy' && S.run.status === 'live') return;
-  if (S.run) return;
+  const r = S.run, room = !!r && r.mode !== 'buddy' && (r.status === 'live' || r.status === 'ended');
+  $('#practice-setup').classList.toggle('hide', !!r);
+  $('#practice-run').classList.toggle('hide', !room);
+  $('#practice-result').classList.toggle('hide', !r || room);
+  document.body.classList.toggle('running', room && S.view === 'practice');
+  if (r) return;
   renderTopics(); renderModeSeg(); renderResume(); renderAIBanner(); renderReco();
 }
 function renderTopics() {
-  $('#topic-grid').innerHTML = TOPICS.map(t => `<button type="button" data-act="topic" data-topic="${t.id}" aria-pressed="${S.practice.topic === t.id}"><b>${esc(t.name)}</b><span>${esc(t.note)}${t.drillOnly ? ' · drill only' : ''}</span></button>`).join('');
+  $('#topic-grid').innerHTML = TOPICS.map(t => `<button type="button" data-act="topic" data-topic="${t.id}" aria-pressed="${S.practice.topic === t.id}"><b>${esc(t.name)}</b><span>${esc(t.note)}</span></button>`).join('');
 }
 function renderModeSeg() {
   const drillOnly = TOPIC[S.practice.topic]?.drillOnly;
   if (drillOnly) S.practice.mode = 'drill';
-  $$('#mode-seg button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.mode === S.practice.mode)); b.disabled = drillOnly && b.dataset.mode === 'case'; });
-  const g = S.practice.topic === 'guesstimate';
+  $$('#mode-seg button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.mode === S.practice.mode)); b.disabled = !!drillOnly && b.dataset.mode === 'case'; });
+  const g = S.practice.topic === 'guesstimate', drill = S.practice.mode === 'drill', copy = AI.state === 'off' && !IN_CLAUDE;
   $('#mode-seg [data-mode=case]').textContent = g ? 'Guesstimate interview' : 'Case interview';
-  const drill = S.practice.mode === 'drill';
-  $('#start-random').textContent = drill ? 'Start the concept drill' : (g ? 'Start a fresh guesstimate' : 'Start a fresh case');
-  $('#start-buddy').classList.toggle('hide', drill);
+  $('#start-random').textContent = copy ? 'Copy the interviewer prompt' : drill ? 'Start the quiz' : g ? 'Start a new guesstimate' : 'Start a new case';
+  $('#start-buddy').classList.toggle('hide', drill || copy);
   for (const id of ['#f-diff', '#f-ind']) $(id).closest('label').classList.toggle('hide', drill);
   $('#f-style').closest('label').classList.toggle('hide', drill || g);
-  $('#gen-note').classList.toggle('hide', drill);
+  $('#f-speed').closest('label').classList.toggle('hide', copy);
+  $('#gen-note').textContent = copy ? 'Paste it into Claude or any other AI chat. It writes the case, plays the interviewer and gives you a scorecard at the end.' : drill ? 'Six spoken-style questions on this topic, one at a time, with a short verdict after each answer. If you think it marked you wrongly, press “I think I’m right” and it checks again.' : 'Leave a choice on “Any” for a surprise. The case, its data and a model solution are written before you start, so no two interviews are the same. If the interviewer questions a sum and you’re still sure of it, press “I think I’m right” and it is worked out again from scratch.';
 }
 function renderAIBanner() {
-  const b = $('#ai-banner'); if (!b) return;
-  if (AI.state === 'off') {
-    b.classList.remove('hide');
-    b.innerHTML = IN_CLAUDE
-      ? `<span>The AI interviewer needs Claude. Open this page while signed in to Claude and allow it to use Claude when it asks. Meanwhile, every lesson in Learn works without it.</span>`
-      : `<span>Live mock interviews run in the Claude version of this dashboard, on your own free Claude account. Here you can read every lesson and all ${MOCKS.length} mock cases.</span><a class="btn small" href="${CLAUDE_URL}" target="_blank" rel="noopener">Open the Claude version</a>`;
-  } else b.classList.add('hide');
+  const b = $('#ai-banner'), off = AI.state === 'off';
+  b.classList.toggle('hide', !off);
+  if (off) b.innerHTML = IN_CLAUDE
+    ? '<span>Live interviews need Claude. Sign in, and allow this page to use Claude when it asks. The written cases and drills work without it.</span><a class="btn small" href="#practice">Play a written case</a>'
+    : `<span>This copy of CaseKraft isn’t connected to Claude. Choose a case below, copy the interviewer prompt and paste it into any AI chat.${CLAUDE_URL ? ' Or use the Claude version, where it all happens on the page.' : ''}</span>${CLAUDE_URL ? `<a class="btn small" href="${CLAUDE_URL}" target="_blank" rel="noopener">Open the Claude version</a>` : '<a class="btn small" href="#practice">Play a written case</a>'}`;
+  if (S.view === 'practice' && !S.run) renderModeSeg();
+  if (S.view === 'progress') renderProgress();   // the coach's note button needs Claude
+  if (S.view === 'score') renderScore();         // and so does scoring it again
+  Views.aiChanged(); Chat.aiChanged();
 }
 function renderResume() {
   const saved = LS.get('cpd.run', null), b = $('#resume-banner');
+  const open = Store.sessions.filter(s => s.unscored && !S.scoring[s.id]?.busy && Date.now() - s.endedAt < 3 * 864e5).pop();
   if (saved && saved.run && saved.run.status === 'live' && Date.now() - saved.at < 12 * 3600e3 && !S.run) {
     b.classList.remove('hide');
-    b.innerHTML = `<span>You have an unfinished interview: <b>${esc(saved.run.title)}</b> (${saved.run.msgs.filter(m => m.r === 'c').length} answers so far).</span><span class="row"><button class="btn small primary" type="button" data-act="resume">Resume</button><button class="btn small ghost" type="button" data-act="discard-saved">Discard</button></span>`;
+    b.innerHTML = `<span>You have an unfinished interview: <b>${esc(saved.run.title)}</b>, ${plural(saved.run.msgs.filter(m => m.r === 'c').length, 'answer')} so far.</span><span class="row"><button class="btn small primary" type="button" data-act="resume">Go on with it</button><button class="btn small ghost" type="button" data-act="discard-saved">Discard it</button></span>`;
+  } else if (open) {
+    b.classList.remove('hide');
+    b.innerHTML = `<span>Your last interview, <b>${esc(open.caseTitle)}</b>, has no scorecard yet.</span><a class="btn small primary" href="#score-${esc(open.id)}">See my scorecard</a>`;
   } else b.classList.add('hide');
 }
 function renderReco() {
   const box = $('#reco'); if (!box) return;
-  const r = recommendation();
+  const r = AI.state === 'off' && !IN_CLAUDE ? null : recommendation();
   if (!r) { box.classList.add('hide'); return; }
   box.classList.remove('hide');
-  box.innerHTML = `<span>${esc(r.text)}</span><button class="btn small" type="button" data-act="reco" data-topic="${esc(r.topic)}" data-mode="${esc(r.mode)}" data-diff="${esc(r.diff || '')}">${esc(r.cta)}</button>`;
+  box.innerHTML = `<span>${esc(r.text)}</span><button class="btn small dark" type="button" data-act="reco" data-topic="${esc(r.topic)}" data-mode="${esc(r.mode)}" data-diff="${esc(r.diff || '')}">${esc(r.cta)}</button>`;
 }
 
 /* ------------------------------ PRACTICE: interview ------------------------------ */
@@ -490,18 +616,50 @@ async function confirmDlg(msg, yes = 'Yes', no = 'Cancel') {
   });
 }
 async function leaveRunOk() {
-  if (S.run && S.run.status === 'live' && S.run.msgs.some(m => m.r === 'c')) return confirmDlg('Leave your current interview? It will be discarded.', 'Leave it', 'Stay');
+  if (S.run && S.run.status === 'live' && S.run.msgs.some(m => m.r === 'c')) return confirmDlg('You have an interview open. Drop it and start a new one?', 'Drop it', 'Keep it');
   return true;
 }
 async function aiReady() {
   if (AI.state === 'unknown') await AI.ready;
   if (AI.state !== 'off') return true;
-  if (!IN_CLAUDE) {
-    openDlg(`<h2>Live interviews run in Claude</h2><p>The AI interviewer writes and runs each case inside the Claude version of this dashboard, on your own Claude account (signing up is free). Here you can read every lesson and all ${MOCKS.length} worked mock cases.</p><div class="row"><a class="btn primary" href="${CLAUDE_URL}" target="_blank" rel="noopener">Open the Claude version</a><a class="btn ghost" href="#lesson-mock-library" data-act="close-dlg">Read the mock cases</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`);
-    return false;
-  }
-  openDlg(`<h2>The AI interviewer needs Claude</h2><p>Open this page while signed in to Claude, and allow it to use Claude when it asks. Each case is written and run by Claude on your own account. Meanwhile, every lesson in Learn works without it.</p><div class="row"><a class="btn dark" href="#learn" data-act="close-dlg">Go to the lessons</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`);
+  openDlg(IN_CLAUDE
+    ? `<h2>This needs Claude</h2><p>Open this page while signed in to Claude, and allow it to use Claude when it asks. The case is written and run by Claude on your own account. The written cases and drills work without it.</p><div class="row"><a class="btn primary" href="#practice" data-act="close-dlg">Play a written case</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`
+    : `<h2>Live interviews need an AI chat</h2><p>This copy of CaseKraft isn’t connected to one. You can copy an interviewer prompt and paste it into Claude or any other AI chat, or play one of the ${MOCKS.length} written cases here.</p><div class="row"><a class="btn primary" href="#interview" data-act="close-dlg">Get the interviewer prompt</a><a class="btn ghost" href="#practice" data-act="close-dlg">Play a written case</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`);
   return false;
+}
+const goRoom = () => { if (location.hash !== '#interview') location.hash = '#interview'; else renderPractice(); };
+// For copies of the site without Claude: one prompt that makes any AI chat run the whole interview, ending included.
+function portablePrompt() {
+  const p = S.practice, drill = p.mode === 'drill';
+  if (drill) return `You are a sharp but friendly case-interview coach. Quiz me on: ${TOPIC[p.topic]?.name || 'all case types'}. I am an MBA student preparing for consulting interviews.
+Ask exactly 6 questions, one at a time, and wait for my answer each time. Mix definitions, clarifying questions, mini-structures, quick maths, a small data table and a short recommendation. After each answer, say whether it was right, partly right or wrong, and the key point I missed, in one or two sentences. Before you call a sum wrong, redo it my way: another right route and sensible rounding both count. If I tell you that you marked me wrongly, redo it from scratch, and if I was right, say so and correct the mark. After question 6, write "End of quiz" and ask if I want my result. Only when I say yes, give me a score out of 6, what went well, and what to revise.`;
+  const o = genOptions(), guess = o.kind === 'guess';
+  return `You are an experienced consulting interviewer at a top strategy firm. Run a live mock ${guess ? 'guesstimate' : 'case'} interview with me. I am an MBA student preparing for placements.
+
+THE ${guess ? 'GUESSTIMATE' : 'CASE'}
+- Type: ${TOPIC[o.topic].name}${o.twist ? ' (' + o.twist + ')' : ''}
+- Level: ${o.difficulty}. Industry: ${o.industry}. Setting: India, unless the client is foreign (₹, lakh and crore are fine).
+${guess ? '' : `- Style: ${o.style === 'interviewer' ? 'interviewer-led: ask for a structure, then move me through specific questions one at a time' : 'candidate-led: let me drive, and steer only when I am lost'}\n`}- Before you start, silently decide the full case: the client, the facts, ${guess ? '' : 'one to three exhibits with exact numbers, '}the maths and the right answer. Do not show me any of it. Every number must be consistent, and only something that changed can explain a change.
+
+HOW TO RUN IT
+1. Give me the prompt in two or three sentences, and nothing else.
+2. Answer my questions briefly and only with what I asked. Never volunteer the cause.
+3. Share an exhibit only when I ask for that information. Put it in a small table.
+4. Before you react to a sum, redo it my way: my split, my base, my order. If every step holds and it agrees with the data, it is right, even if you would do it differently, so accept it and move on. Question a sum only if you can name the step that fails, and then name that step without giving the answer.
+5. When a price and a volume both change, there are two right ways to split the effect on profit: price change × old volume with extra volume × new margin, or price change × new volume with extra volume × old margin. Accept either, and never mix them.
+6. If I push back, redo it from scratch. If I was right, say so straight away and move on, and don't count it against me, then or in the scorecard.
+7. Give a hint only if I ask, or if I am stuck for two turns.
+8. One question at a time, under 80 words, like a real person. No coaching during the interview.
+9. Once I have given my ${guess ? 'estimate and a sanity check' : 'recommendation'}, ask if I want to add anything. Then write "End of interview" and ask whether I want to see my scorecard. Do not score me before I say yes.
+10. The scorecard: 1 to 5 for clarifying, structuring, analysis, maths, insight, synthesis and communication, an overall score out of 10, what went well, what to fix, what I missed, and the model solution. Be honest: 3 is adequate. Check every sum again before you comment on it, and say where you were wrong yourself. Then offer a recap: each question, my answer and a one-line comment.
+
+Start now with the prompt.`;
+}
+async function copyText(t, okEl) {
+  let ok = false; try { await navigator.clipboard.writeText(t); ok = true; } catch { /* the browser said no */ }
+  if (ok && okEl) { const was = okEl.textContent; okEl.textContent = 'Copied'; setTimeout(() => { okEl.textContent = was; }, 1800); }
+  if (!ok) { openDlg('<h2>Copy this text</h2><p>Your browser didn’t allow copying, so select it here and copy it yourself.</p><textarea id="copy-area" rows="12" readonly aria-label="Text to copy"></textarea><div class="row" style="margin-top:14px"><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>'); const a = $('#copy-area'); a.value = t; a.focus(); a.select(); }
+  return ok;
 }
 async function startGenerated(over = {}, buddy = false) {
   if (!(await aiReady())) return;
@@ -510,8 +668,7 @@ async function startGenerated(over = {}, buddy = false) {
   const o = genOptions(over);
   const run = { id: newId(), mode: buddy ? 'buddy' : 'case', kind: o.kind, topic: o.topic, caseId: '', title: '', src: 'AI-written', difficulty: o.difficulty, industry: o.industry, style: o.style, firm: '', brief: null, msgs: [], startedAt: 0, hints: 0, status: 'preparing', speed: S.practice.speed };
   S.run = run; S.lastGen = { over, buddy };
-  if (location.hash !== '#practice') location.hash = '#practice';
-  renderPreparing(o);
+  goRoom(); renderPreparing(o);
   const ctl = new AbortController(); S.ctl = ctl;
   let out;
   try { out = await AI.fn.json(briefPrompt(o), { cache: false, modelTier: 'default', signal: ctl.signal }); }
@@ -523,18 +680,18 @@ async function startGenerated(over = {}, buddy = false) {
   } finally { if (S.ctl === ctl) S.ctl = null; }
   if (S.run !== run) return;
   const brief = normBrief(out, o);
-  if (!brief.prompt) { showGenError('The case came back incomplete.'); return; }
+  if (!brief.prompt) { showGenError('Only part of the case came back.'); return; }
   recentWritten.push(brief.title);
   beginRun(run, brief);
 }
 function renderPreparing(o) {
-  $('#practice-setup').classList.add('hide'); $('#practice-run').classList.add('hide');
-  const r = $('#practice-result'); r.classList.remove('hide');
-  r.innerHTML = `<h1>Writing a fresh ${o.kind === 'guess' ? 'guesstimate' : 'case'}…</h1><p class="muted">${esc([o.difficulty, TOPIC[o.topic]?.name, o.industry].join(' · '))}. The interviewer is writing the case, its data and a model solution. This usually takes 15–40 seconds.</p><div class="row"><button class="btn ghost" type="button" data-act="back-setup">Cancel</button></div>`;
-  window.scrollTo({ top: 0 });
+  $('#practice-result').innerHTML = `<h1>Writing your ${o.kind === 'guess' ? 'guesstimate' : 'case'}…</h1><p class="muted">${esc([o.difficulty, TOPIC[o.topic]?.name, o.industry].join(' · '))}</p><div class="wait"><h2><span class="spin"></span>Preparing the interviewer</h2><p>Claude is writing the case, its data and a model solution. This usually takes 15 to 40 seconds.</p></div><div class="row"><button class="btn ghost" type="button" data-act="back-setup">Cancel</button></div>`;
+  renderPractice(); window.scrollTo(0, 0);
 }
 function showGenError(msg) {
-  $('#practice-result').innerHTML = `<h1>Couldn’t write the case</h1><p>${esc(msg)}</p><div class="row"><button class="btn primary" type="button" data-act="gen-retry">Try again</button><button class="btn ghost" type="button" data-act="back-setup">Back</button></div>`;
+  if (S.run) S.run.status = 'error';
+  $('#practice-result').innerHTML = `<h1>The case didn’t come through</h1><p>${esc(msg)}</p><div class="row"><button class="btn primary" type="button" data-act="gen-retry">Try again</button><button class="btn ghost" type="button" data-act="back-setup">Back</button></div>`;
+  renderPractice();
 }
 function beginRun(run, brief) {
   Object.assign(run, { brief, title: brief.title, industry: brief.industry || run.industry, startedAt: Date.now(), status: 'live' });
@@ -549,39 +706,40 @@ async function redoCase(id) {
   if (!(await leaveRunOk())) return;
   stopRun(); clearSavedRun();
   const run = { id: newId(), mode: 'case', kind: brief.kind || (brief.topic === 'guesstimate' ? 'guess' : 'case'), topic: brief.topic, caseId: '', title: brief.title, src: 'AI-written', difficulty: brief.difficulty || '', industry: brief.industry || '', style: brief.style || 'candidate', firm: '', brief, msgs: [], startedAt: 0, hints: 0, status: 'preparing', speed: S.practice.speed };
-  S.run = run;
-  if (location.hash !== '#practice') location.hash = '#practice';
-  beginRun(run, brief);
+  S.run = run; goRoom(); beginRun(run, brief);
 }
 async function startDrill(topic) {
   if (!(await aiReady())) return;
-  stopRun();
-  const name = TOPIC[topic]?.name || 'Mixed topics';
-  S.run = { id: newId(), mode: 'drill', kind: 'drill', topic, caseId: '', title: 'Concept drill: ' + name, src: '', difficulty: '', firm: '', msgs: [], startedAt: Date.now(), hints: 0, status: 'live', speed: S.practice.speed };
-  if (location.hash !== '#practice') location.hash = '#practice';
-  showRunUI(); $('#scratch').value = '';
+  if (!(await leaveRunOk())) return;
+  stopRun(); clearSavedRun();
+  const name = topic === 'mixed' ? 'all topics' : TOPIC[topic]?.name || 'all topics';
+  S.run = { id: newId(), mode: 'drill', kind: 'drill', topic, caseId: '', title: 'Spoken quiz: ' + name, src: '', difficulty: '', firm: '', msgs: [], startedAt: Date.now(), hints: 0, status: 'live', speed: S.practice.speed };
+  goRoom(); showRunUI(); $('#scratch').value = '';
   interviewerTurn();
 }
 function showRunUI() {
-  const r = S.run;
-  $('#practice-setup').classList.add('hide'); $('#practice-result').classList.add('hide'); $('#practice-run').classList.remove('hide');
+  const r = S.run, live = r.status === 'live';
+  renderPractice();
   $('#run-title').firstChild.textContent = r.title;
-  $('#run-meta').textContent = r.mode === 'drill' ? 'Six questions · answer like you would aloud' : [TOPIC[r.topic]?.name, r.difficulty, r.firm, SRC_SHORT(r.src)].filter(Boolean).join(' · ');
-  $('#run-hint').classList.toggle('hide', r.mode === 'drill');
+  $('#run-meta').textContent = r.mode === 'drill' ? 'Six questions. Answer as you would out loud.' : [TOPIC[r.topic]?.name, r.difficulty, r.industry].filter(Boolean).join(' · ');
+  runButtons();
   $('#chat').innerHTML = '';
-  for (const m of r.msgs) addMsg(m.r, m.t);
-  if (r.mode !== 'drill' && !r.msgs.length) sysMsg('Treat this like the real thing: recap, clarify, ask for a minute to structure, then walk the interviewer through your approach.');
-  startClock();
-  document.body.classList.add('running');
-  window.scrollTo({ top: 0 });
-  setTimeout(() => $('#answer').focus({ preventScroll: true }), 50);
+  if (r.mode !== 'drill') sysMsg('Treat this like the real thing. Recap, clarify, ask for a minute to structure, then talk the interviewer through it.');
+  for (const m of r.msgs) { addMsg(m.r, m.t); if (m.bad) sysMsg('The interviewer was wrong here, so this doesn’t count against you.'); }
+  if (live) { contestBtn(); startClock(); setTimeout(() => $('#answer').focus({ preventScroll: true }), 50); } else { overLine(); renderOver(); scrollChat(); }
+  window.scrollTo(0, 0);
+}
+// While the interview runs you get the answer box; afterwards, the end panel takes its place.
+function runButtons() {
+  const live = S.run.status === 'live';
+  for (const [id, on] of [['#run-hint', live && S.run.mode !== 'drill'], ['#run-end', live], ['#run-quit', live], ['#composer', live], ['#run-ask', !live], ['#run-over', !live]]) $(id).classList.toggle('hide', !on);
 }
 function startClock() {
   clearInterval(S.clockTimer);
   const tick = () => { if (S.run) $('#run-clock').textContent = mmss((Date.now() - S.run.startedAt) / 1000); };
   tick(); S.clockTimer = setInterval(tick, 1000);
 }
-function stopRun() { S.ctl?.abort(); clearInterval(S.clockTimer); document.body.classList.remove('running'); if (DICT.listening) DICT.d?.stop().catch(() => {}); }
+function stopRun() { S.ctl?.abort(); clearInterval(S.clockTimer); document.body.classList.remove('running'); stopSpeaking(); }
 function addMsg(r, t, thinking) {
   const el = document.createElement('div');
   el.className = 'msg ' + r + (thinking ? ' think' : '');
@@ -596,7 +754,6 @@ function setBusy(b) {
   S.busy = b; $('#send').disabled = b; $('#run-hint').disabled = b; $('#run-end').disabled = b && !S.run?.msgs.length;
   $('#stop-gen').classList.toggle('hide', !b);
 }
-const cleanAI = t => String(t || '').replace(/\[\[\s*END\s*\]\]/gi, '').trim();
 
 function lessonRef(topic) {
   let ls;
@@ -611,7 +768,12 @@ function rulesFor(run, notes) {
     return `You are a sharp case-interview coach running a rapid-fire ORAL drill on: ${name}. The learner is an MBA student preparing for consulting placements (often in India, so ₹, lakh and crore are fine).
 Run exactly 6 questions, one at a time. Mix the types: a definition or formula; "what clarifying questions would you ask…"; "structure this mini-problem…"; a quick maths question; reading a small data snippet that you provide as plain text; and a short recommendation scenario. Make every question concrete, with a specific company or situation, and vary industries.
 After each answer: one verdict line starting with "Correct —", "Partly —" or "Not quite —" plus the key point they missed (1–2 sentences), then the next question, numbered. Keep every message under 110 words, plain text, no markdown headings. If they ask for the answer, give it briefly and move on.
-After their answer to question 6: give the verdict line, then say "That's the drill." and end the message with the token [[END]].
+After their answer to question 6: give the verdict line, say that this was the last question and the end of the quiz, and end that message with the token [[END]]. Never write the token anywhere else.
+
+${FAIR.SUM_RULES}
+
+${FAIR.workRules(true)}
+
 Begin now with a one-line intro and Question 1.
 
 REFERENCE NOTES (the learner's lessons; you may go beyond them):
@@ -625,17 +787,19 @@ ${lessonRef(run.topic)}
 1. Open with one short friendly line, then ask ONLY the guesstimate question, in your own words. Nothing else.
 2. Answer clarifying questions sensibly (scope, geography, units, time period). If they don't clarify, don't prompt them; that is part of the test.
 3. If they jump straight into numbers, ask: "What's your overall approach?" Make them lay out the structure (the equation or segments) before calculating.
-4. Accept reasonable assumptions; challenge one or two that look off ("Is that realistic?"). Check their maths quietly; if it's wrong, say "Can you double-check that step?" without giving the answer.
+4. Accept reasonable assumptions; challenge one or two that look off ("Is that realistic?"), and say what makes you doubt them. Their estimate doesn't have to match the notes: judge it on its own assumptions. Check each sum in your private working before you react to it.
 5. If the candidate rightly questions a number or an assumption you gave, accept it plainly and move on. Don't defend it.
-6. When they reach a final number, ask for a quick sanity check if they haven't done one, then close with one line and end that message with the token [[END]].` : `HOW TO RUN IT
+6. When they reach a final number, ask for a quick sanity check if they haven't done one. Then react to it in one short line and ask whether they want to change or add anything before you finish. Do not close yet.
+7. Only after they reply to that, thank them, say that this is the end of the interview, and end that message with the token [[END]]. Never write the token anywhere else.` : `HOW TO RUN IT
 1. Open with one short friendly line, then state ONLY the case prompt (the problem statement) in 1–3 sentences, in your own words. Reveal no other fact.
 2. Clarifying questions: answer briefly and only what was asked, using facts from the notes. If the notes don't cover it, give a plausible answer consistent with the case and stick to it, or say it isn't important here. Never volunteer the root cause.
 3. Structure: when the candidate shares a structure, react like a real interviewer: a brief acknowledgement, push on anything important that's missing ("Anything else you'd look at?"), and ask where they'd start. Never hand them the framework.
 4. Analysis: release each exhibit only when the candidate asks for that information or reaches that branch (the notes say when). If they wander for more than two turns, steer them towards the key branch. Present tables as plain text.
-5. Maths: if the case has calculations, make the candidate compute. Check their numbers quietly; if they're wrong, say "Can you double-check that?" without giving the answer.
-6. Hints: only if the candidate is stuck for two turns or asks for one. Give a small nudge, never the answer.
-7. Challenges: if the candidate questions your data or your logic, take it seriously. If they're right (say, they point out that something was the same in both periods, so it can't explain the change, or that a claim has no numbers behind it), concede plainly, as a good interviewer would: "Fair point. So what did change?" Then let them find the evidence. Never defend a claim the data doesn't support, and don't add new data just to win the point. If they're wrong, ask them to look at the numbers again.
-8. Close: once the key issue is found, ask for a final recommendation. After they give it (or when they say they want to wrap up), thank them in one line and end that message with the token [[END]]. If the conversation passes about 18 candidate turns, ask for the recommendation and close.
+5. Maths: if the case has calculations, make the candidate compute. Check each sum in your private working, their own way, before you react to it.
+6. Hints: only if the candidate is stuck for two turns or asks for one. First see in private whether they need it: if their figures so far are right, say so, then point to the next step. A small nudge, never the answer, and never towards another route for a sum they already have right.
+7. Challenges: if the candidate questions your data or your logic, take it seriously. If they're right (say, they point out that something was the same in both periods, so it can't explain the change, or that a claim has no numbers behind it), concede plainly, as a good interviewer would: "Fair point. So what did change?" Then let them find the evidence. Never defend a claim the data doesn't support, and don't add new data just to win the point. If they're wrong, say which number they should look at again and why. If an assumption was yours, don't put it down to them.
+8. Final recommendation: once the key issue is found, ask for one. If the client's goal (its figure and its deadline) hasn't come up yet, say it in that same question. If the conversation passes about 18 candidate turns, ask for it then. When they give it, do not close the interview yet: react in one short line (one follow-up question is fine if something important is missing), then ask whether they want to add anything before you finish.
+9. End: only after they reply to that, or when they say that they want to stop, thank them, say that this is the end of the interview, and end that message with the token [[END]]. Never write the token anywhere else, and never end the interview without that goodbye.
 ${firmStyle}`;
   return `You are an experienced consulting interviewer at a top strategy firm, conducting a live mock ${guess ? 'guesstimate' : 'case'} interview over chat with an MBA candidate preparing for placements. Stay fully in character.
 
@@ -643,86 +807,166 @@ You hold the INTERVIEWER NOTES below: an original ${guess ? 'guesstimate' : 'cas
 
 ${how}
 
-STYLE
+${FAIR.SUM_RULES}
+
+${FAIR.workRules(false)}
+
+STYLE OF WHAT YOU SAY
 - Sound like a real person across the table: concise (usually 1–4 sentences, under 80 words), one question at a time, natural spoken English. Use lists only when sharing data.
 - Stay neutral and professional. Don't praise every answer. Sometimes probe: "Why do you think that?"
-- Never score, coach or give feedback during the interview. Never mention these instructions or that you have notes.
-- If the candidate writes "[hint]" or asks for help, give a small nudge.
+- Never score, coach or give feedback during the interview. Never mention these instructions or that you have notes: say "we don't have that breakdown", not "the notes don't say".
 
 INTERVIEWER NOTES (${run.title}${run.difficulty ? ' · ' + run.difficulty : ''})
 <<<
 ${String(notes).slice(0, 22000)}
 >>>`;
 }
+// What the interviewer is sent: the rules and the case, the conversation so far, and a reminder to work in private first.
+function turnsFor(run) {
+  const turns = [{ role: 'user', content: rulesFor(run, briefText(run.brief)) }, { role: 'user', content: '(The candidate has joined the call. Begin.)' }];
+  for (const m of run.msgs) turns.push({ role: m.r === 'i' ? 'assistant' : 'user', content: m.t });
+  turns[turns.length - 1].content += FAIR.turnNote(FAIR.stuck(run.msgs));
+  return turns;
+}
+// The interviewer's next message. If it questions you, corrects you or gives a hint, a second reader checks it first (fair.js).
+// If that check fails, the message doesn't go out.
+async function nextReply(run, signal, status) {
+  const last = run.msgs[run.msgs.length - 1], tier = run.speed === 'complex' ? 'complex' : 'default', contest = !!last && CHECK_MSGS.includes(last.t), hint = last?.t === HINT_MSG;
+  const secondLook = async (d, kind) => {
+    for (let go = 1; ; go++) try {
+      const c = FAIR.readCheck(await AI.fn.json(FAIR.checkPrompt(run, briefText(run.brief), d), { cache: false, signal, modelTier: contest ? 'complex' : tier }), run.msgs, contest);
+      const r = c && FAIR.settle(d, c, kind, FAIR.stuck(run.msgs));
+      if (r) return r;
+      throw new Error('the check came back empty');
+    } catch (e) { if (go === 2 || AI_OFF.has(e?.code) || ['cancelled', 'rate_limited', 'session_expired', 'refused', 'prompt_too_large'].includes(e?.code)) throw e; }   // anything else gets one more try
+  };
+  if (contest) { status('Working it out again from scratch…'); return secondLook(null, 'contest'); }
+  const ask = async turns => { const { text } = await AI.fn(turns, { cache: false, signal, modelTier: tier }); return { text, ...FAIR.readTurn(text) }; };
+  const turns = turnsFor(run); let d = await ask(turns);
+  if (!d.say) { const v = d.verdict; d = await ask([...turns, { role: 'assistant', content: d.text.trim() || '(nothing)' }, { role: 'user', content: '(Now write only what you say out loud to the candidate, without the working.)' }]); d.verdict ||= v; }
+  if (!d.say) throw new Error('an empty reply');
+  if (!last || !FAIR.needsLook(d, hint, run)) return { say: d.say, end: d.end, q: 0, bad: [] };
+  status(hint ? 'Checking the hint…' : 'Checking the numbers…');
+  return secondLook(d, hint ? 'hint' : '');
+}
+// The interviewer was wrong there. Marks those messages and gives back the hints they led to, so that neither reaches your score.
+function takeBack(run, at) {
+  const bad = at.filter(i => run.msgs[i] && !run.msgs[i].bad); if (!bad.length) return '';
+  let hints = 0;
+  for (const i of bad) run.msgs[i].bad = 1;
+  for (const m of run.msgs.slice(Math.min(...bad))) if (m.t === HINT_MSG && !m.free) { m.free = 1; hints++; }
+  run.hints = Math.max(0, run.hints - hints);
+  return `That was the interviewer’s mistake, not yours. It won’t count against you${hints ? `, and neither will the ${hints === 1 ? 'hint' : 'hints'} it led to` : ''}.`;
+}
+// Under a message that questions you, or a hint, there is a way to say that you were right: only on the latest message, while it's your turn.
+function contestBtn() {
+  $$('#chat .contest').forEach(x => x.remove());
+  const run = S.run, m = run?.msgs[run.msgs.length - 1], el = $$('#chat .msg.i').pop();
+  if (!el || m?.r !== 'i' || !(m.q === 1 || m.q === 2) || run.status !== 'live') return;
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small contest'; b.dataset.act = 'contest'; b.dataset.k = m.q === 2 ? 1 : 0;
+  b.textContent = m.q === 2 ? 'I think this hint is wrong' : 'I think I’m right';
+  el.append(b);
+}
 async function interviewerTurn() {
   const run = S.run; if (!run || !AI.fn) { if (AI.state === 'off') sysMsg(aiErrorText({ code: 'not_granted' })); return; }
-  const notes = briefText(run.brief);
-  const turns = [{ role: 'user', content: rulesFor(run, notes) }, { role: 'user', content: '(The candidate has joined the call. Begin.)' }];
-  for (const m of run.msgs) turns.push({ role: m.r === 'i' ? 'assistant' : 'user', content: m.t });
-  if (turns[turns.length - 1].role !== 'user') return;
+  if (run.msgs.length && run.msgs[run.msgs.length - 1].r === 'i') return;
+  $$('#chat .retry').forEach(x => x.remove());
   const b = addMsg('i', 'Thinking…', true);
   setBusy(true);
   const ctl = new AbortController(); S.ctl = ctl;
   try {
-    const { text } = await AI.fn(turns, { cache: false, signal: ctl.signal, modelTier: run.speed || 'quick', onText: ({ text }) => { if (S.run !== run) return; b.body.textContent = cleanAI(text); b.el.classList.remove('think'); scrollChat(); } });
+    const r = await nextReply(run, ctl.signal, t => { if (S.run === run) { b.body.textContent = t; scrollChat(); } });
     if (S.run !== run) return;
-    const clean = cleanAI(text) || '…';
-    b.body.textContent = clean; b.el.classList.remove('think');
-    run.msgs.push({ r: 'i', t: clean });
+    const sorry = takeBack(run, r.bad); if (sorry) b.el.before(sysMsg(sorry));
+    b.body.textContent = r.say; b.el.classList.remove('think');
+    run.msgs.push({ r: 'i', t: r.say, ...(r.q ? { q: r.q } : {}) });
     persistRun();
-    if (/\[\[\s*END\s*\]\]/i.test(text)) { setBusy(false); S.ctl = null; finishRun(true); return; }
+    if (r.end) { setBusy(false); S.ctl = null; finishRun(true); return; }
+    contestBtn(); scrollChat();
   } catch (e) {
-    if (S.run !== run) return;
-    if (e?.code === 'cancelled') {
-      const part = cleanAI(e.text);
-      if (part) { b.body.textContent = part + ' …'; b.el.classList.remove('think'); run.msgs.push({ r: 'i', t: part }); persistRun(); } else b.el.remove();
-    } else {
-      b.el.remove();
-      if (AI_OFF.has(e?.code)) { AI.state = 'off'; renderAIBanner(); }
-      const s = sysMsg(aiErrorText(e));
-      if (!AI_OFF.has(e?.code)) { const btn = document.createElement('button'); btn.className = 'btn small dark'; btn.type = 'button'; btn.textContent = 'Retry'; btn.style.marginLeft = '10px'; btn.onclick = () => { s.remove(); interviewerTurn(); }; s.append(btn); }
-    }
+    b.el.remove();
+    if (S.run !== run || S.ending) return;
+    const off = AI_OFF.has(e?.code); if (off) { AI.state = 'off'; renderAIBanner(); }
+    const s = sysMsg(e?.code === 'cancelled' ? 'You stopped the interviewer. Add to your answer, or ask for the reply.' : aiErrorText(e)); s.classList.add('retry');
+    if (!off) { const btn = document.createElement('button'); btn.className = 'btn small dark'; btn.type = 'button'; btn.textContent = e?.code === 'cancelled' ? 'Get the reply' : 'Try again'; btn.style.marginLeft = '10px'; btn.onclick = () => { s.remove(); interviewerTurn(); }; s.append(btn); }
   } finally { if (S.ctl === ctl) { S.ctl = null; setBusy(false); } }
 }
 async function sendAnswer(text) {
+  const run = S.run;
+  if (S.busy || !run || run.status !== 'live') return;
+  if (text == null) await stopSpeaking();
   const v = (text ?? $('#answer').value).trim();
-  if (!v || S.busy || !S.run || S.run.status !== 'live') return;
-  if (DICT.listening) { try { await DICT.d.stop(); } catch { /* ignore */ } }
-  DICT.base = '';
-  S.run.msgs.push({ r: 'c', t: v }); addMsg('c', v);
+  if (!v || S.busy || S.run !== run || run.status !== 'live') return;
+  $$('#chat .contest, #chat .retry').forEach(x => x.remove());
+  run.msgs.push({ r: 'c', t: v }); addMsg('c', v);
   if (text == null) $('#answer').value = '';
   persistRun();
   await interviewerTurn();
 }
+// The interview never jumps to a score. It stops, says so, and the conversation stays on screen until you choose
+// to open the scorecard. The scoring itself starts straight away, so it is usually ready by then.
 async function finishRun(auto) {
   const run = S.run; if (!run || run.status !== 'live') return;
-  const answers = run.msgs.filter(m => m.r === 'c').length;
-  if (!auto && answers < 2) {
-    const ok = await confirmDlg('You have barely started. Quit without a score?', 'Quit without score', 'Keep going');
-    if (ok) quitRun(true);
+  if (!auto && run.msgs.filter(m => m.r === 'c').length < 2) {
+    if (await confirmDlg('You’ve only just started, so there’s nothing to score yet. Quit anyway?', 'Quit', 'Keep going')) quitRun(true);
     return;
   }
-  stopRun();
-  run.status = 'scoring'; run.endedAt = Date.now(); run.scratch = $('#scratch').value;
-  clearSavedRun();
-  renderScoring();
-  await evaluate(run);
+  S.ending = true;   // the stopped reply needs no “Get the reply” button now
+  for (let i = 0; !auto && S.busy && i < 40; i++) { S.ctl?.abort(); await new Promise(r => setTimeout(r, 50)); }
+  S.ending = false;
+  if (S.run !== run || run.status !== 'live') return;
+  stopRun(); clearSavedRun();
+  Object.assign(run, { status: 'ended', auto: !!auto, endedAt: Date.now(), scratch: $('#scratch').value });
+  await saveSession({ ...buildRecord(run, {}), scores: null, overall: null, unscored: true });
+  if (S.run !== run) return;
+  runButtons(); renderPractice(); overLine(); renderOver(); scrollChat(); $('#run-over h2').focus({ preventScroll: true });
+  scoreSession(run.id);
 }
-function quitRun(silent) {
-  stopRun(); clearSavedRun(); S.run = null;
-  if (!silent) location.hash = '#practice';
-  renderPractice();
+const overWord = run => run.mode === 'drill' ? 'End of quiz' : 'End of interview';
+function overLine() {
+  const el = document.createElement('div'); el.className = 'msg sys over'; el.textContent = overWord(S.run); $('#chat').append(el); scrollChat();
 }
-function transcriptText(run) { return run.msgs.map(m => (m.r === 'i' ? 'I: ' : 'C: ') + m.t).join('\n'); }
-// The candidate's answers are numbered the same way everywhere (hint requests aside), so the scorer's
-// comment on answer n lands under "Your answer n" in the recap.
+// The panel that takes the place of the answer box when an interview is over.
+function renderOver() {
+  const run = S.run, box = $('#run-over'); if (!box || !run || run.status !== 'ended') return;
+  const rec = Store.sessions.find(x => x.id === run.id), job = S.scoring[run.id];
+  const n = run.msgs.filter(m => m.r === 'c').length, sec = (run.endedAt - run.startedAt) / 1000;
+  $('#run-clock').textContent = mmss(sec);
+  const did = `${plural(n, 'answer')} in ${durLabel(sec)}`;
+  put($('#run-over h2'), overWord(run));
+  put($('#over-what'), `${run.auto ? `That was ${did}.` : `You stopped after ${did}.`} Nothing more counts towards your score. The whole conversation stays here, so scroll up if you want to read it again.`);
+  put($('#over-state'), !rec ? 'This session was deleted.' : !rec.unscored ? '<span class="ok">✓</span>Your scorecard is ready.' : job?.err ? esc(job.err) : '<span class="spin"></span>Your scorecard is being written. This usually takes a minute or two.');
+  const row = $('#over-row'), inside = row.contains(document.activeElement);
+  put(row, (rec ? `<a class="btn primary" href="#score-${esc(run.id)}">See my scorecard and detailed result</a><a class="btn" href="#recap-${esc(run.id)}">Recap</a>` : '') + (rec?.unscored && !run.auto ? '<button class="btn ghost" type="button" data-act="carry-on">Go on with the interview</button>' : `<button class="btn ghost" type="button" data-act="back-setup">${run.mode === 'drill' ? 'Set up another quiz' : 'Set up another interview'}</button>`));
+  if (inside && !row.contains(document.activeElement)) $('a, button', row)?.focus({ preventScroll: true });
+}
+// Redraw a piece of the page only when it has really changed.
+function put(el, html) { if (el.dataset.now !== html) { el.dataset.now = html; el.innerHTML = html; } }
+// Pressed Finish too early: take the unscored record away again and pick up where you were.
+function carryOn() {
+  const run = S.run; if (!run || run.status !== 'ended') return;
+  S.scoring[run.id]?.ctl?.abort(); delete S.scoring[run.id];
+  Store.sessions = Store.sessions.filter(s => s.id !== run.id); LS.set('cpd.sessions', Store.sessions);
+  remoteWrite(() => Store.col.doc(run.id).delete());
+  run.startedAt += Date.now() - run.endedAt; run.status = 'live'; delete run.endedAt; delete run.auto;
+  showRunUI(); persistRun();
+  if (run.msgs.length && run.msgs[run.msgs.length - 1].r === 'c') interviewerTurn();
+}
+function quitRun() {
+  stopRun(); clearSavedRun(); S.run = null; goRoom();
+}
+// The candidate's answers are numbered the same way everywhere (asking for a hint or a second look is not an answer), so the
+// scorer's comment on answer n lands under "Your answer n" in the recap.
 const HINT_MSG = 'I’m a bit stuck. Could I get a small hint?';
-const answerIdx = msgs => msgs.reduce((a, m, i) => { if (m.r !== 'i' && m.t !== HINT_MSG) a.push(i); return a; }, []);
+const CHECK_MSGS = ['I think I’m right. Could you check that again?', 'That hint doesn’t look right to me. Could you check it again?'];
+const isAsk = t => t === HINT_MSG || CHECK_MSGS.includes(t);
+const answerIdx = msgs => msgs.reduce((a, m, i) => { if (m.r !== 'i' && !isAsk(m.t)) a.push(i); return a; }, []);
 function numberedTranscript(msgs) {
   let n = 0;
-  return msgs.map(m => m.r === 'i' ? 'I: ' + m.t : m.t === HINT_MSG ? 'C (hint request): ' + m.t : `C${++n}: ` + m.t).join('\n');
+  return msgs.map(m => m.r === 'i' ? (m.bad ? 'I (a mistake by the interviewer, the candidate was right): ' : 'I: ') + m.t
+    : m.t === HINT_MSG ? `C (hint request${m.free ? ', not counted' : ''}): ` + m.t : isAsk(m.t) ? 'C (asks for a second look): ' + m.t : `C${++n}: ` + m.t).join('\n');
 }
-const NOTE_RULES = `answer_notes: a short coach's comment on each numbered answer that deserves one (skip pure acknowledgements such as "Sure, go ahead"), where n is the answer number. Each note is one or two sentences, under 35 words: what was strong, or what a top candidate would have said or done at that moment, quoting the case's numbers where useful. Be specific and direct, never generic, and don't repeat a point. Judge against what the case data actually proves: if the candidate rightly challenged the data or the logic, say so.`;
+const NOTE_RULES = `answer_notes: a short coach's comment on each numbered answer that deserves one (skip pure acknowledgements such as "Sure, go ahead"), where n is the answer number. Each note is one or two sentences, under 35 words: what was strong, or what a top candidate would have said or done at that moment, quoting the case's numbers where useful. Be specific and direct, never generic, and don't repeat a point. Judge against what the case data actually proves: if the candidate rightly challenged the data or the logic, say so. Call a figure or a split wrong only if your own check of that answer failed, and then name the step and the right figure. If the interviewer questioned an answer that was right, the note says that the answer was right.`;
 // The scorer's [{n, note}] list → notes keyed by message index in the saved transcript (which may drop early messages).
 function answerNotes(list, msgs, offset = 0) {
   if (!Array.isArray(list)) return [];
@@ -736,20 +980,27 @@ function answerNotes(list, msgs, offset = 0) {
 }
 function evalPrompt(run, notes) {
   const mins = Math.max(1, Math.round(((run.endedAt || Date.now()) - run.startedAt) / 60000));
-  if (run.mode === 'drill') return `You are a case-interview coach marking an oral concept drill on ${TOPIC[run.topic]?.name || 'mixed topics'}. Judge the learner's answers (lines starting "C:") to the coach's questions (lines starting "I:").
+  if (run.mode === 'drill') return `You are a case-interview coach marking an oral concept drill on ${TOPIC[run.topic]?.name || 'mixed topics'}. Judge the learner's answers (lines starting "C1:", "C2:" and so on) to the coach's questions (lines starting "I:"). The coach can be wrong: redo each sum the learner's own way before you count it, and count an answer as correct if it was right, whatever the coach said.
 Return ONLY a JSON object: {"overall": number 1-10 with one decimal, "correct": integer, "total": integer, "verdict": "Strong" | "Solid" | "Patchy" | "Weak", "summary": "two sentences", "strengths": ["2-3 specific points"], "improvements": ["2-3 specific, actionable points"], "missed": ["concepts to revise, up to 5"], "next_drill": "one concrete suggestion"}.
 Count partly-correct answers as half. If they stopped early, set total to the number of questions asked.
 
 TRANSCRIPT
 <<<
-${transcriptText(run).slice(0, 60000)}
+${numberedTranscript(run.msgs).slice(0, 60000)}
 >>>`;
   return `You are a senior consulting interviewer writing the scorecard for a mock ${run.kind === 'guess' ? 'guesstimate' : 'case'} interview with an MBA candidate. Be honest and specific, like a real first-round screen at a top firm: 3 is adequate, 4 strong, 5 exceptional. Do not inflate.
 Judge only the CANDIDATE (lines starting "C1:", "C2:" and so on, numbered by answer). Use the case notes (they include the model solution) to see what the key insights, data and recommendation were.
 
-Return ONLY a JSON object with exactly these keys:
-{"answer_notes": [{"n": 1, "note": "…"}], "scores": {"clarifying": n, "structuring": n, "analysis": n, "math": n or null, "insight": n or null, "synthesis": n, "communication": n}, "overall": n, "verdict": "Strong pass" | "Pass" | "Borderline" | "Needs work", "summary": "two sentences", "strengths": ["…"], "improvements": ["…"], "missed": ["…"], "model_approach": "…", "next_drill": "…"}
-Rules: scores are integers 1-5 (1 absent or wrong, 2 weak, 3 adequate, 4 strong, 5 exceptional). Use null for math only if there was no quantitative part, and null for insight only in a pure guesstimate with no business discussion. overall is 1-10 with one decimal, consistent with the scores. strengths: 2-3 specific points that reference what they actually did. improvements: 2-3 specific, actionable fixes. missed: up to 4 key facts, branches or insights from the notes that the candidate never reached (an empty array if none). model_approach: 3-5 sentences on how the model solution in the notes cracks it. next_drill: one concrete practice suggestion. If the candidate stopped early, score only what you saw and say so in the summary. Judge against what the case data actually proves: if the candidate rightly challenged the data or the logic (for example, they noticed that something was the same in both periods, so it can't explain the change), credit it under analysis and insight, and never list a claim the data doesn't support as missed or repeat it in model_approach. They used ${run.hints} hint(s) and took about ${mins} minutes.
+${FAIR.SUM_RULES}
+
+${FAIR.FAIR_RULES}
+
+CHECK FIRST, THEN JUDGE
+Fill in "checks" before anything else: one entry for each answer with a calculation, with the sum redone the candidate's own way. The interviewer can be wrong, so don't take its word, or its tone, for whether an answer was right. If it questioned, corrected or steered away from an answer that was right, put that in "interviewer_slips": n is the number of the answer that was right, and "what" says in one or two sentences what the interviewer got wrong and why the answer was right.
+
+Return ONLY a JSON object with exactly these keys, in this order:
+{"checks": [{"n": 1, "sum": "their sum redone their way", "right": true | false}], "interviewer_slips": [{"n": 1, "what": "…"}], "answer_notes": [{"n": 1, "note": "…"}], "scores": {"clarifying": n, "structuring": n, "analysis": n, "math": n or null, "insight": n or null, "synthesis": n, "communication": n}, "overall": n, "verdict": "Strong pass" | "Pass" | "Borderline" | "Needs work", "summary": "two sentences", "strengths": ["…"], "improvements": ["…"], "missed": ["…"], "model_approach": "…", "next_drill": "…"}
+Rules: scores are integers 1-5 (1 absent or wrong, 2 weak, 3 adequate, 4 strong, 5 exceptional). Use null for math only if there was no quantitative part, and null for insight only in a pure guesstimate with no business discussion. overall is 1-10 with one decimal, consistent with the scores. strengths: 2-3 specific points that reference what they actually did. improvements: 2-3 specific, actionable fixes. missed: up to 4 key facts, branches or insights from the notes that the candidate never reached (an empty array if none). model_approach: 3-5 sentences on how the model solution in the notes cracks it. next_drill: one concrete practice suggestion. Check every figure and formula in these texts against the data before you write it. If the candidate stopped early, score only what you saw and say so in the summary. Judge against what the case data actually proves: if the candidate rightly challenged the data or the logic (for example, they noticed that something was the same in both periods, so it can't explain the change), credit it under analysis and insight, and never list a claim the data doesn't support as missed or repeat it in model_approach. They used ${run.hints} hint(s) that count and took about ${mins} minutes.
 ${NOTE_RULES}
 
 CASE NOTES (${run.title})
@@ -765,6 +1016,11 @@ ${numberedTranscript(run.msgs).slice(0, 60000)}
 // For a session saved before answers had comments: ask for the comments alone.
 function notesPrompt(s) {
   return `You are a senior consulting interviewer going back over a finished mock ${s.brief?.kind === 'guess' ? 'guesstimate' : 'case'} interview with an MBA candidate, answer by answer, so they can learn from the replay. Use the case notes (they include the model solution).
+
+${FAIR.SUM_RULES}
+
+${FAIR.FAIR_RULES}
+
 Return ONLY a JSON object: {"answer_notes": [{"n": 1, "note": "…"}]}
 ${NOTE_RULES}
 
@@ -778,126 +1034,154 @@ TRANSCRIPT (I = interviewer; C1, C2 … = the candidate's numbered answers)
 ${numberedTranscript(s.transcript || []).slice(0, 60000)}
 >>>`;
 }
-function renderScoring(msg) {
-  $('#practice-run').classList.add('hide'); $('#practice-setup').classList.add('hide');
-  const r = $('#practice-result'); r.classList.remove('hide');
-  r.innerHTML = `<h1>${esc(msg || 'Scoring your interview…')}</h1><p class="muted">The interviewer is writing your scorecard against the model solution. This usually takes 10–60 seconds.</p>`;
-}
 const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? clamp(Math.round(n * 10) / 10, lo, hi) : null; };
 const strs = (a, n) => Array.isArray(a) ? a.map(x => String(x ?? '').trim()).filter(Boolean).slice(0, n) : [];
-async function evaluate(run) {
-  const notes = briefText(run.brief);
-  let out;
+// Scores a finished interview from its saved copy, so it works after a reload too. S.scoring holds the state per session.
+// With again, a session that already has a score gets a new one; the old one stays until the new one is there.
+async function scoreSession(id, again) {
+  const s = Store.sessions.find(x => x.id === id); if (!s || (!s.unscored && !again) || S.scoring[id]?.busy) return;
+  const ctl = new AbortController(), job = { busy: true, ctl };
+  S.scoring[id] = job; onDataChanged();
+  const fail = err => { if (S.scoring[id] !== job) return; S.scoring[id] = { err }; onDataChanged(); };
+  if (AI.state === 'unknown') await AI.ready;
+  if (!AI.fn) return fail(aiErrorText({ code: 'not_granted' }));
+  const run = { mode: s.mode, kind: s.brief?.kind || 'case', topic: s.topic, title: s.caseTitle, hints: s.hints, startedAt: s.startedAt, endedAt: s.endedAt, msgs: s.transcript || [] };
+  const notes = briefText(s.brief); let out;
   try {
-    out = await AI.fn.json(evalPrompt(run, notes), { cache: false, modelTier: 'default' });
+    out = await AI.fn.json(evalPrompt(run, notes), { cache: false, modelTier: 'default', signal: ctl.signal });
+    out = await proofread(run, notes, out, ctl.signal);
   } catch (e) {
-    const r = $('#practice-result');
-    r.innerHTML = `<h1>Couldn’t score this one yet</h1><p>${esc(aiErrorText(e))}</p><div class="row"><button class="btn primary" type="button" data-act="retry-eval">Try scoring again</button><button class="btn ghost" type="button" data-act="self-score">Score it myself</button><button class="btn ghost" type="button" data-act="back-setup">Discard</button></div>`;
-    return;
+    if (e?.code === 'cancelled') { if (S.scoring[id] === job) delete S.scoring[id]; return; }
+    if (AI_OFF.has(e?.code)) { AI.state = 'off'; renderAIBanner(); }
+    return fail(aiErrorText(e));
   }
-  const rec = buildRecord(run, out);
-  S.run.status = 'done'; S.run.result = rec;
-  const res = await saveSession(rec);
-  renderResult(rec, res);
+  if (S.scoring[id] !== job) return;
+  const cur = Store.sessions.find(x => x.id === id); if (!cur) return;
+  const next = applyScore(cur, out);
+  if (next.overall == null) return fail('The scorecard came back incomplete. Try again.');
+  delete S.scoring[id]; updateSession(next); onDataChanged();
 }
-function buildRecord(run, out) {
+// A scorecard can be wrong too, so it is read a second time before you see it. If that fails, the first version stands.
+async function proofread(run, notes, out, signal) {
+  if (run.mode === 'drill' || !out || typeof out !== 'object' || !out.scores) return out;
+  try { return FAIR.patchScore(out, await AI.fn.json(FAIR.proofPrompt(run, notes, out, numberedTranscript(run.msgs)), { cache: false, modelTier: 'default', signal }), SKILLS.map(k => k.id)); }
+  catch (e) { if (e?.code === 'cancelled') throw e; return out; }
+}
+// What the scorer returned, cleaned up. Used for a new record and for one that was saved before it was scored.
+function scorePart(mode, out, msgs, offset = 0) {
   out = out && typeof out === 'object' ? out : {};
-  const scores = {};
-  if (run.mode !== 'drill') for (const k of SKILLS) { const v = out.scores?.[k.id]; scores[k.id] = v == null ? null : num(Math.round(Number(v)), 1, 5); }
-  let overall = num(out.overall, 0, 10);
-  if (overall == null && run.mode !== 'drill') { const a = avg(Object.values(scores)); overall = a == null ? null : Math.round(a * 20) / 10; }
-  const msgs = run.msgs.slice(-80).map(m => ({ r: m.r, t: String(m.t).slice(0, 2500) }));
+  const drill = mode === 'drill', scores = {};
+  if (!drill) for (const k of SKILLS) { const v = out.scores?.[k.id]; scores[k.id] = v == null ? null : num(Math.round(Number(v)), 1, 5); }
+  let overall = out.overall == null ? null : num(out.overall, 0, 10);
+  if (overall == null && !drill) { const a = avg(Object.values(scores)); overall = a == null ? null : Math.round(a * 20) / 10; }
   return {
-    kind: 'session', v: 1, id: run.id, date: dayKey(run.startedAt), startedAt: run.startedAt, endedAt: run.endedAt || Date.now(),
-    durationSec: Math.round(((run.endedAt || Date.now()) - run.startedAt) / 1000),
-    mode: run.mode, topic: run.topic, caseId: run.caseId || '', caseTitle: run.title, caseSrc: run.src || '', difficulty: run.difficulty || '', firm: run.firm || '',
-    hints: run.hints || 0, scores: run.mode === 'drill' ? null : scores, overall,
+    scores: drill ? null : scores, overall,
     verdict: String(out.verdict || '').slice(0, 30), summary: String(out.summary || '').slice(0, 600),
     strengths: strs(out.strengths, 4), improvements: strs(out.improvements, 4), missed: strs(out.missed, 5),
     modelApproach: String(out.model_approach || '').slice(0, 1500), nextDrill: String(out.next_drill || '').slice(0, 400),
-    drill: run.mode === 'drill' ? { correct: num(out.correct, 0, 20), total: num(out.total, 0, 20) } : null,
-    brief: run.brief || null, scratch: String(run.scratch || '').slice(0, 4000), transcript: msgs,
-    answerNotes: run.mode === 'drill' ? [] : answerNotes(out.answer_notes, run.msgs, run.msgs.length - msgs.length)
+    drill: drill ? { correct: num(out.correct ?? 0, 0, 20), total: num(out.total ?? 6, 0, 20) } : null,
+    answerNotes: drill ? [] : answerNotes(out.answer_notes, msgs, offset),
+    slips: drill ? [] : answerNotes(sarr(out.interviewer_slips, 12).map(x => ({ n: x?.n, note: x?.what })), msgs, offset)
+  };
+}
+function applyScore(s, out) { const { unscored, ...rest } = s; return { ...rest, ...scorePart(s.mode, out, s.transcript || []) }; }
+function buildRecord(run, out) {
+  const msgs = run.msgs.slice(-80).map(m => ({ r: m.r, t: String(m.t).slice(0, 2500), ...(m.bad ? { bad: 1 } : {}), ...(m.free ? { free: 1 } : {}) })), end = run.endedAt || Date.now();
+  return {
+    kind: 'session', v: 1, id: run.id, date: dayKey(run.startedAt), startedAt: run.startedAt, endedAt: end, durationSec: Math.round((end - run.startedAt) / 1000),
+    mode: run.mode, topic: run.topic, caseId: run.caseId || '', caseTitle: run.title, caseSrc: run.src || '', difficulty: run.difficulty || '', firm: run.firm || '', hints: run.hints || 0,
+    brief: run.brief || null, scratch: String(run.scratch || '').slice(0, 4000), transcript: msgs, ...scorePart(run.mode, out, run.msgs, run.msgs.length - msgs.length)
   };
 }
 function skillBaseline(beforeTs, excludeId) {
   const prev = Store.sessions.filter(s => s.scores && s.startedAt < beforeTs && s.id !== excludeId).slice(-10);
   const out = {}; for (const k of SKILLS) out[k.id] = avg(prev.map(s => s.scores[k.id])); return out;
 }
-function stripsHtml(scores, base, max = 5) {
+function stripsHtml(scores, base, what = 'This session') {
   return SKILLS.map(k => {
     const v = scores?.[k.id], b = base?.[k.id];
-    return `<div class="strip"><span>${esc(k.name)}</span><span class="bar">${v != null ? `<i style="width:${(v / max) * 100}%"></i>` : ''}${b != null ? `<u style="left:calc(${(b / max) * 100}% - 1px)" title="Your earlier average ${fmt1(b)}"></u>` : ''}</span><b>${v == null ? 'n/a' : fmt1(v)}</b></div>`;
-  }).join('') + `<div class="legend"><span><i></i>This session (out of 5)</span><span><u></u>Your earlier average</span></div>`;
+    return `<div class="strip"><span>${esc(k.name)}</span><span class="bar">${v != null ? `<i style="width:${v * 20}%"></i>` : ''}${b != null ? `<u style="left:calc(${b * 20}% - 1px)" title="Your earlier average ${fmt1(b)}"></u>` : ''}</span><b>${v == null ? 'n/a' : fmt1(v)}</b></div>`;
+  }).join('') + `<div class="legend"><span><i></i>${esc(what)}, out of 5</span>${SKILLS.some(k => base?.[k.id] != null) ? '<span><u></u>Your earlier average</span>' : ''}</div>`;
+}
+// A sprint counts right answers, so it gets a whole number; a case gets one decimal.
+const scoreOf = s => s.overall == null ? '–' : s.drill && Number.isInteger(s.overall) ? String(s.overall) : fmt1(s.overall);
+// Where the interviewer slipped, so that you don't learn from its mistakes.
+function slipsHtml(rec) {
+  const tx = rec.transcript || [], nth = new Map(answerIdx(tx).map((i, k) => [i, k + 1]));
+  const list = (rec.slips || []).filter(x => nth.has(x.i)).map(x => `<li><b>Answer ${nth.get(x.i)}.</b> ${esc(x.note)}</li>`);
+  if (!list.length && tx.some(m => m.bad)) list.push('<li>It questioned something you had right, and took it back.</li>');
+  return list.length ? `<div class="slips"><h3>Where the interviewer was wrong</h3><ul>${list.join('')}</ul><p>None of this counts against you.</p></div>` : '';
 }
 function resultBody(rec, base) {
-  const bad = /border|needs|weak|patchy/i.test(rec.verdict || '');
-  const meta = [TOPIC[rec.topic]?.name, rec.difficulty, SRC_SHORT(rec.caseSrc), durLabel(rec.durationSec || 0), rec.hints ? rec.hints + ' hint' + (rec.hints > 1 ? 's' : '') : ''].filter(Boolean).join(' · ');
-  const big = `<div class="big"><div class="n">${rec.overall == null ? '–' : fmt1(rec.overall)}<small> / 10</small></div><div class="v ${bad ? 'red' : ''}">${esc(rec.verdict || '')}</div><div class="s">${esc(rec.summary || '')}</div><div class="s">${esc(meta)}</div></div>`;
-  const right = rec.mode === 'drill'
-    ? `<div class="strips"><div class="card"><h3>Questions answered well</h3><div class="k">${rec.drill?.correct ?? '–'} of ${rec.drill?.total ?? 6}</div><p>Concept drills count towards your topic scores, not your skill scores.</p></div></div>`
+  const bad = /border|needs|weak|patchy|worth/i.test(rec.verdict || ''), drill = rec.mode === 'drill';
+  const big = `<div class="big"><div class="n">${scoreOf(rec)}<small> out of 10</small></div>${rec.verdict ? `<div class="v">${esc(rec.verdict)}</div>` : ''}<div class="s">${esc(rec.summary || '')}</div></div>`;
+  const right = drill
+    ? `<div class="strips"><div class="card"><h3>Answered well</h3><div class="k">${rec.drill?.correct ?? '–'} of ${rec.drill?.total ?? 6}</div><p>Drills count towards your topic scores, not your skill scores.</p></div></div>`
     : `<div class="strips">${stripsHtml(rec.scores, base)}</div>`;
   const li = a => a && a.length ? '<ul>' + a.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="muted">Nothing noted.</p>';
-  return `<div class="readout">${big}${right}</div>
-  <div class="fbgrid fb">
+  return `<div class="readout">${big}${right}</div>${slipsHtml(rec)}
+  <div class="fbgrid fb"${bad ? ' data-low="1"' : ''}>
     <div><h3>What went well</h3>${li(rec.strengths)}</div>
     <div><h3>What to fix next time</h3>${li(rec.improvements)}</div>
-    <div><h3>${rec.mode === 'drill' ? 'Concepts to revise' : 'Insights you missed'}</h3>${li(rec.missed)}</div>
-    <div>${rec.modelApproach ? `<h3>How the model solution cracks it</h3><p>${esc(rec.modelApproach)}</p>` : ''}<h3>Your next drill</h3><p>${esc(rec.nextDrill || '')}</p></div>
+    <div><h3>${drill ? 'What to revise' : rec.mode === 'play' ? 'What to take from this case' : 'What you missed'}</h3>${li(rec.missed)}</div>
+    <div>${rec.modelApproach ? `<h3>How the model solution cracks it</h3><p>${esc(rec.modelApproach)}</p>` : ''}${rec.nextDrill ? `<h3>What to do next</h3><p>${esc(rec.nextDrill)}</p>` : ''}</div>
   </div>`;
 }
-// The Recap button for a finished session that has a transcript to replay.
-const recapBtn = (s, cls = 'btn ghost', extra = '') => s && s.transcript?.length ? `<a class="${cls}" href="#recap-${esc(s.id)}"${extra}>Recap</a>` : '';
-function renderResult(rec, saveRes) {
-  $('#practice-run').classList.add('hide'); $('#practice-setup').classList.add('hide');
-  const r = $('#practice-result'); r.classList.remove('hide');
-  const base = skillBaseline(rec.startedAt, rec.id);
-  const warn = saveRes && !saveRes.ok ? `<div class="banner"><span>Couldn’t save this session to your account (${esc(saveRes.code)}). It’s kept in this browser and will be saved next time.</span></div>` : '';
-  r.innerHTML = `${warn}<h1>${esc(rec.caseTitle)}</h1>${resultBody(rec, base)}
-  <div class="row" style="margin-top:22px">
-    ${rec.brief ? `<button class="btn dark" type="button" data-act="show-brief" data-id="${esc(rec.id)}">See the model solution</button>` : ''}
-    ${recapBtn(rec)}
-    ${rec.brief ? `<button class="btn ghost" type="button" data-act="redo" data-id="${esc(rec.id)}">Try this case again</button>` : `<button class="btn ghost" type="button" data-act="drill-again" data-topic="${esc(rec.topic)}">Another drill</button>`}
-    <button class="btn primary" type="button" data-act="back-setup">Practise another</button>
-    <a class="btn ghost" href="#progress">See my progress</a>
-  </div>`;
-  window.scrollTo({ top: 0 });
+const whenLabel = s => dayLabel(s.date) + ', ' + new Date(s.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const modeWord = s => s.mode === 'drill' ? 'drill' : s.mode === 'buddy' ? 'with a friend' : s.mode === 'play' ? 'played case' : 'live interview';
+const slidersHtml = () => `<div class="sliders" id="self-sliders">${SKILLS.map(k => `<label><span>${esc(k.name)}</span><input type="range" min="1" max="5" step="1" value="3" data-k="${k.id}" aria-label="${esc(k.name)}, 1 to 5"><b>3</b></label>`).join('')}</div>
+  <label class="f" style="max-width:620px;margin-bottom:16px">Notes for next time<textarea id="self-notes" rows="3"></textarea></label>`;
+// The scorecard page of one session: waiting, not scored, scoring yourself, or the full result. Every state has a Recap button.
+function renderScore() {
+  const box = $('#score'); if (!box) return;
+  const crumb = '<div class="crumb"><a href="#progress">← Your progress</a></div>';
+  if (!Store.loaded) { box.innerHTML = crumb + '<p class="loading">Loading your session…</p>'; return; }
+  const s = Store.sessions.find(x => x.id === S.score);
+  if (!s) { box.innerHTML = crumb + '<h1>Session not found</h1><p>It may have been deleted, or saved in another browser.</p><a class="btn primary" href="#progress">See your progress</a>'; return; }
+  if (S.selfFor === s.id && $('#self-sliders')) return;   // don’t wipe a half-filled form
+  const job = S.scoring[s.id], meta = [TOPIC[s.topic]?.name, modeWord(s), s.difficulty, whenLabel(s), durLabel(s.durationSec || 0), s.hints ? plural(s.hints, 'hint') : ''].filter(Boolean).join(' · ');
+  const recap = s.transcript?.length ? `<a class="btn ${s.unscored ? '' : 'primary'}" href="#recap-${esc(s.id)}">Recap: every question and your answer</a>` : '';
+  let body;
+  if (S.selfFor === s.id) body = `<h2>Score it yourself</h2><p>1 means it wasn’t there, 3 is good enough, 5 is excellent.</p>${slidersHtml()}<div class="row"><button class="btn primary" type="button" data-act="save-self">Save my scores</button><button class="btn ghost" type="button" data-act="self-cancel">Cancel</button></div>`;
+  else if (s.unscored && job?.busy) body = `<div class="wait" role="status"><h2><span class="spin"></span>Writing your scorecard</h2><p>Claude is redoing your sums and comparing your answers with the model solution, then reads the scorecard once more. This usually takes a minute or two, and the result appears here by itself.</p></div><div class="row">${recap}</div>`;
+  else if (s.unscored) body = `<div class="wait"><h2>No scorecard yet</h2><p>${job?.err ? esc(job.err) : 'This interview was saved before it was scored. Nothing is lost.'}</p></div><div class="row"><button class="btn primary" type="button" data-act="score-now" data-id="${esc(s.id)}">Score it now</button><button class="btn" type="button" data-act="self-score" data-id="${esc(s.id)}">Score it myself</button>${recap}</div>`;
+  else body = resultBody(s, skillBaseline(s.startedAt, s.id)) + `<div class="row" style="margin-top:26px">${recap}${s.brief ? `<button class="btn" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : ''}${againBtn(s)}</div>${rescoreHtml(s, job)}`;
+  box.innerHTML = `${crumb}<h1>${esc(s.caseTitle)}</h1><p class="muted">${esc(meta)}</p>${body}<p class="credit"><button class="link" type="button" data-act="del-session" data-id="${esc(s.id)}">Delete this session</button></p>`;
 }
+// A live interview can be scored again if a mark looks unfair. The old score stays until the new one is ready.
+const rescoreHtml = (s, job) => s.mode !== 'case' || !s.brief || !s.transcript?.length || AI.state !== 'ready' ? ''
+  : job?.busy ? '<p class="rescore" role="status"><span class="spin"></span>Scoring it again. Every sum is redone first, so this takes a minute or two.</p>'
+  : `<p class="rescore">${job?.err ? `<span class="no">${esc(job.err)}</span>` : 'Does a mark look unfair? Have it scored again, with every sum redone from scratch.'} <button class="link" type="button" data-act="score-again" data-id="${esc(s.id)}">${job?.err ? 'Try again' : 'Score it again'}</button></p>`;
+const againBtn = s => s.mode === 'play' ? `<a class="btn ghost" href="#play-${esc(s.caseId)}" data-act="play-again" data-id="${esc(s.caseId)}">Play it again</a><a class="btn ghost" href="#practice">Another case</a>`
+  : s.caseId === 'maths' ? '<a class="btn ghost" href="#maths">Another sprint</a>'
+  : s.mode === 'drill' ? `<button class="btn ghost" type="button" data-act="drill-again" data-topic="${esc(s.topic)}">Another quiz</button>` : '<button class="btn ghost" type="button" data-act="back-setup">Another interview</button>';
 
 /* ------------------------------ buddy / self-score ------------------------------ */
 function showBuddy(run) {
   const b = run.brief;
-  $('#practice-setup').classList.add('hide'); $('#practice-run').classList.add('hide');
-  const r = $('#practice-result'); r.classList.remove('hide');
-  r.innerHTML = `<h1>${esc(b.title)}</h1><p class="muted">Practise with a friend: they play the interviewer using the notes below. Hide the notes from the candidate, start the clock, then score yourselves honestly.</p>
-  <div class="readout"><div class="big"><div class="v">The ${b.kind === 'guess' ? 'question' : 'prompt'}</div><div class="s" style="font-size:17px">${esc(b.prompt)}</div><div class="n" id="buddy-clock" style="font-size:56px">00:00</div></div>
-  <div class="strips"><details><summary class="btn small dark">Interviewer’s notes (for your friend)</summary><pre id="buddy-notes"></pre></details></div></div>
-  <h2>Score the interview</h2><div class="sliders" id="self-sliders">${SKILLS.map(k => `<label><span>${esc(k.name)}</span><input type="range" min="1" max="5" step="1" value="3" data-k="${k.id}" aria-label="${esc(k.name)} score"><b>3</b></label>`).join('')}</div>
-  <label class="f" style="display:block;margin-bottom:12px">Notes for next time<br><textarea id="self-notes" rows="3" style="width:100%"></textarea></label>
-  <div class="row"><button class="btn primary" type="button" data-act="save-self">Save my scores</button><button class="btn ghost" type="button" data-act="back-setup">Cancel</button></div>`;
+  $('#practice-result').innerHTML = `<div class="crumb"><button class="link" type="button" data-act="back-setup">← Set up another</button></div><h1>${esc(b.title)}</h1><p class="lead">Your friend plays the interviewer with the notes below. Keep the notes away from whoever is solving, start talking, then score yourselves honestly.</p>
+  <div class="mprompt"><b>Read this out</b>${esc(b.prompt)}</div>
+  <div class="row"><span class="clock" id="buddy-clock" role="timer" aria-label="Time so far">00:00</span><details><summary class="btn small dark">Interviewer’s notes</summary><pre id="buddy-notes" class="rpad" style="margin-top:12px;font-family:var(--b);font-size:16px"></pre></details></div>
+  <h2 style="margin-top:34px">Score the interview</h2><p>1 means it wasn’t there, 3 is good enough, 5 is excellent.</p>${slidersHtml()}
+  <div class="row"><button class="btn primary" type="button" data-act="save-self">Save the scores</button><button class="btn ghost" type="button" data-act="back-setup">Cancel</button></div>`;
   $('#buddy-notes').textContent = briefText(b);
   clearInterval(S.clockTimer);
   S.clockTimer = setInterval(() => { const c = $('#buddy-clock'); if (c && S.run) c.textContent = mmss((Date.now() - S.run.startedAt) / 1000); }, 1000);
-  window.scrollTo({ top: 0 });
-}
-function selfScoreForm() {
-  const run = S.run; if (!run) return;
-  const r = $('#practice-result');
-  r.innerHTML = `<h1>Score it yourself</h1><p class="muted">Rate each skill from 1 (absent) to 5 (exceptional) for this interview.</p><div class="sliders" id="self-sliders">${SKILLS.map(k => `<label><span>${esc(k.name)}</span><input type="range" min="1" max="5" step="1" value="3" data-k="${k.id}" aria-label="${esc(k.name)} score"><b>3</b></label>`).join('')}</div>
-  <label class="f" style="display:block;margin-bottom:12px">Notes for next time<br><textarea id="self-notes" rows="3" style="width:100%"></textarea></label>
-  <div class="row"><button class="btn primary" type="button" data-act="save-self">Save my scores</button><button class="btn ghost" type="button" data-act="back-setup">Discard</button></div>`;
+  renderPractice(); window.scrollTo(0, 0);
 }
 async function saveSelf() {
-  const run = S.run; if (!run) return;
-  run.endedAt = run.endedAt || Date.now();
   const scores = {}; for (const i of $$('#self-sliders input')) scores[i.dataset.k] = Number(i.value);
   const note = ($('#self-notes')?.value || '').trim();
-  const o = avg(Object.values(scores));
-  const rec = buildRecord({ ...run, mode: run.mode === 'drill' ? 'drill' : (run.mode === 'buddy' ? 'buddy' : 'case') }, { scores, overall: o * 2, verdict: 'Self-scored', summary: note ? 'Your note: ' + note : 'Scores you gave yourself.', improvements: note ? [note] : [] });
-  clearInterval(S.clockTimer); clearSavedRun();
-  S.run.status = 'done'; S.run.result = rec;
-  const res = await saveSession(rec);
-  renderResult(rec, res);
+  const got = { scores, overall: avg(Object.values(scores)) * 2, verdict: 'Self-scored', summary: note ? 'Your note: ' + note : 'These are the scores you gave yourself.', improvements: note ? [note] : [] };
+  if (S.selfFor) {
+    const s = Store.sessions.find(x => x.id === S.selfFor); S.selfFor = null;
+    if (s) { S.scoring[s.id]?.ctl?.abort(); delete S.scoring[s.id]; updateSession(applyScore({ ...s, mode: s.mode === 'drill' ? 'case' : s.mode }, got)); }
+    $('#score').innerHTML = ''; onDataChanged(); return;
+  }
+  const run = S.run; if (!run) return;
+  run.endedAt = Date.now(); clearInterval(S.clockTimer);
+  const rec = buildRecord(run, got); S.run = null;
+  await saveSession(rec); location.hash = '#score-' + rec.id;
 }
 
 /* ------------------------------ PROGRESS ------------------------------ */
@@ -953,7 +1237,7 @@ function dayInsight(key) {
   };
 }
 function recommendation() {
-  if (!Store.loaded || !Store.sessions.length) return { text: 'New here? Start with an easy profitability case. It is the most common case type.', topic: 'profitability', mode: 'case', diff: 'Easy', cta: 'Start an easy case' };
+  if (!Store.loaded || !Store.sessions.length) return { text: 'First time? Start with an easy profitability case. It’s the type you’ll meet most often.', topic: 'profitability', mode: 'case', diff: 'Easy', cta: 'Start an easy case' };
   const ts = topicStats(Store.sessions);
   const untried = CASE_TOPICS.filter(t => !ts[t].n);
   const tried = CASE_TOPICS.filter(t => ts[t].n).sort((a, b) => ts[a].avg - ts[b].avg);
@@ -961,28 +1245,29 @@ function recommendation() {
   const weakSkill = SKILLS.filter(k => ws[k.id]).sort((a, b) => ws[a.id].v - ws[b.id].v)[0];
   if (tried.length && ts[tried[0]].avg != null && ts[tried[0]].avg < 6) {
     const t = TOPIC[tried[0]];
-    return { text: `Focus suggestion: ${t.name} is your weakest topic (${fmt1(ts[t.id].avg)}/10 recently)${weakSkill ? ` and ${weakSkill.name.toLowerCase()} is your weakest skill` : ''}. Do one more ${t.name.toLowerCase()} case.`, topic: t.id, mode: 'case', cta: 'Practise ' + t.name };
+    return { text: `${t.name} is your weakest topic, at ${fmt1(ts[t.id].avg)} out of 10 lately${weakSkill ? `, and ${weakSkill.name.toLowerCase()} is your weakest skill` : ''}.`, topic: t.id, mode: 'case', cta: 'Practise it' };
   }
-  if (untried.length) { const t = TOPIC[untried[0]]; return { text: `You haven't tried ${t.name.toLowerCase()} yet. Broaden your range with one.`, topic: t.id, mode: 'case', cta: 'Try ' + t.name }; }
-  if (weakSkill) return { text: `Your weakest skill lately is ${weakSkill.name.toLowerCase()} (${fmt1(ws[weakSkill.id].v)}/5). A mixed case keeps you sharp; concentrate on that skill.`, topic: 'mixed', mode: 'case', cta: 'Start a mixed case' };
+  if (untried.length) { const t = TOPIC[untried[0]]; return { text: `You haven’t tried ${aCase(t.id)} yet.`, topic: t.id, mode: 'case', cta: 'Try one' }; }
+  if (weakSkill) return { text: `Your weakest skill lately is ${weakSkill.name.toLowerCase()}, at ${fmt1(ws[weakSkill.id].v)} out of 5. Do a mixed case and concentrate on that.`, topic: 'mixed', mode: 'case', cta: 'Start a mixed case' };
   return null;
 }
 function trendSvg(days) {
-  const pts = days.slice(0, 30).reverse().map(([k, ss]) => ({ k, v: avg(ss.map(s => s.overall)) })).filter(p => p.v != null);
-  return { pts, html: `<svg class="trend" id="trend" role="img" aria-label="Average score per practice day"></svg>` };
+  const pts = days.slice(0, 30).reverse().map(([k, ss]) => ({ k, v: avg(ss.map(s => s.overall)), n: ss.filter(s => s.overall != null).length })).filter(p => p.v != null);
+  return { pts, html: `<svg class="trend" id="trend" role="group" aria-label="Average score for each day you practised, out of 10"></svg><details class="tv"><summary>Show as a table</summary><table class="log"><tr><th>Day</th><th>Average score</th><th>Sessions</th></tr>${[...pts].reverse().map(p => `<tr><td>${esc(dayLabel(p.k))}</td><td class="num">${fmt1(p.v)}</td><td class="num">${p.n}</td></tr>`).join('')}</table></details>` };
 }
 function drawTrend(pts) {
   const svg = $('#trend'); if (!svg) return;
-  const W = svg.clientWidth || 600, H = 220, L = 34, R = 12, T = 12, B = 28;
+  const W = svg.clientWidth || 600, H = 230, L = 34, R = 16, T = 14, B = 30;
   const x = i => pts.length <= 1 ? L + (W - L - R) / 2 : L + i * (W - L - R) / (pts.length - 1);
-  const y = v => T + (1 - v / 10) * (H - T - B);
+  const y = v => T + (1 - v / 10) * (H - T - B), last = pts.length - 1;
   let h = '';
-  for (const g of [0, 5, 10]) h += `<line x1="${L}" x2="${W - R}" y1="${y(g)}" y2="${y(g)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(g) + 4}" text-anchor="end">${g}</text>`;
+  for (const g of [0, 5, 10]) h += `<line x1="${L}" x2="${W - R}" y1="${y(g)}" y2="${y(g)}" stroke="var(--grid)"/><text x="${L - 8}" y="${y(g) + 5}" text-anchor="end">${g}</text>`;
+  if (pts.length > 1) h += `<polyline fill="none" stroke="var(--c1)" stroke-width="2" stroke-linejoin="round" points="${pts.map((p, i) => x(i) + ',' + y(p.v)).join(' ')}"/>`;
+  pts.forEach((p, i) => { h += `<g tabindex="0" role="img" aria-label="${esc(dayLabel(p.k))}: ${fmt1(p.v)} out of 10" data-tip="${esc(dayLabel(p.k))}|${fmt1(p.v)} out of 10"><circle cx="${x(i)}" cy="${y(p.v)}" r="14" fill="transparent"/><circle cx="${x(i)}" cy="${y(p.v)}" r="${i === last ? 6 : 4.5}" fill="var(--c1)" stroke="var(--bg)" stroke-width="2"/></g>`; });
   if (pts.length) {
-    h += `<polyline fill="none" stroke="var(--fill)" stroke-width="2.5" points="${pts.map((p, i) => x(i) + ',' + y(p.v)).join(' ')}"/>`;
-    pts.forEach((p, i) => { h += `<circle cx="${x(i)}" cy="${y(p.v)}" r="${i === pts.length - 1 ? 5 : 3.5}" fill="${i === pts.length - 1 ? 'var(--red)' : 'var(--fill)'}"><title>${esc(dayLabel(p.k))}: ${fmt1(p.v)}</title></circle>`; });
-    h += `<text x="${x(0)}" y="${H - 8}" text-anchor="${pts.length > 1 ? 'start' : 'middle'}">${esc(dayLabel(pts[0].k))}</text>`;
-    if (pts.length > 1) h += `<text x="${x(pts.length - 1)}" y="${H - 8}" text-anchor="end">${esc(dayLabel(pts[pts.length - 1].k))}</text>`;
+    const up = y(pts[last].v) > T + 26;
+    h += `<text class="lb" x="${x(last)}" y="${y(pts[last].v) + (up ? -13 : 25)}" text-anchor="${pts.length > 1 ? 'end' : 'middle'}">${fmt1(pts[last].v)}</text><text x="${x(0)}" y="${H - 8}" text-anchor="${pts.length > 1 ? 'start' : 'middle'}">${esc(dayLabel(pts[0].k))}</text>`;
+    if (pts.length > 1) h += `<text x="${x(last)}" y="${H - 8}" text-anchor="end">${esc(dayLabel(pts[last].k))}</text>`;
   }
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = h;
 }
@@ -991,49 +1276,48 @@ function renderProgress() {
   const box = $('#progress'); if (!box) return;
   if (!Store.loaded) { box.innerHTML = '<h1>Your progress</h1><p class="loading">Loading your saved sessions…</p>'; return; }
   const days = dayGroups();
+  const data = `<h2 style="margin-top:44px">Your data</h2><p style="max-width:44em">Moving to another copy of CaseKraft, or coming from the earlier case prep page? Copy your data there and paste it here.</p><div class="row"><button class="btn ghost" type="button" data-act="open-paste">Paste my data</button>${days.length ? '<button class="btn ghost" type="button" data-act="copy-data">Copy all my data</button>' : ''}</div>`;
   if (!days.length) {
-    box.innerHTML = `<h1>Your progress</h1><div class="empty"><h2>No sessions yet</h2><p>Finish a mock interview or a concept drill and it will show up here by day: where you improved, what to focus on, and your strengths and weaknesses.</p><a class="btn primary" href="#practice">Start practising</a></div>`;
+    box.innerHTML = `<h1>Your progress</h1><div class="empty"><h2>Nothing here yet</h2><p>Play a case, do a live interview or finish a maths sprint. Each one shows up here with its scorecard and recap. After a few, you’ll see which skills and topics need work.</p><div class="row"><a class="btn primary" href="#practice">Choose a case</a><a class="btn ghost" href="#maths">Do a maths sprint</a></div></div>${data}`;
     return;
   }
   const key = S.progressDay && days.some(d => d[0] === S.progressDay) ? S.progressDay : days[0][0];
-  const di = dayInsight(key);
-  const ws = weightedSkills(Store.sessions);
-  const wsSorted = SKILLS.filter(k => ws[k.id]).sort((a, b) => ws[b.id].v - ws[a.id].v);
-  const ts = topicStats(Store.sessions);
-  const tTried = TOPICS.filter(t => t.id !== 'mixed' && ts[t.id].n).sort((a, b) => ts[b.id].avg - ts[a.id].avg);
-  const st = streak(days);
+  const di = dayInsight(key), ws = weightedSkills(Store.sessions), ts = topicStats(Store.sessions), st = streak(days);
+  const bySkill = SKILLS.filter(k => ws[k.id]).sort((a, b) => ws[b.id].v - ws[a.id].v), best = bySkill[0], worst = bySkill.length > 1 ? bySkill[bySkill.length - 1] : null;
+  const tried = TOPICS.filter(t => t.id !== 'mixed' && ts[t.id].n).sort((a, b) => ts[b.id].avg - ts[a.id].avg), topT = tried[0], lowT = tried.length > 1 ? tried[tried.length - 1] : null;
   const totalMin = Math.round(Store.sessions.reduce((a, s) => a + (s.durationSec || 0), 0) / 60);
-  const sk = x => x ? `${esc(x.k.name)} <span class="muted">${fmt1(x.v)}</span>` : '–';
-  const improvedTxt = di.improved.length ? di.improved.slice(0, 3).map(x => `${esc(x.k.name)} +${fmt1(x.d)}`).join(', ') : (di.scored.length && !Object.values(di.base).some(v => v != null) ? 'First scored day. This is your baseline.' : (di.scored.length ? 'No skill rose by 0.3 or more against your earlier average.' : 'No scored interviews this day (drills only).'));
-  const focusTxt = di.focus ? `${esc(di.focus.k.name)} (${fmt1(di.focus.v)}/5${di.focus.d != null ? `, ${di.focus.d >= 0 ? '+' : ''}${fmt1(di.focus.d)} vs before` : ''})` : '–';
-  const note = Store.notes[key];
-  const { pts, html: trendHtml } = trendSvg(days); trendPts = pts;
+  const day = key === dayKey() ? 'today' : key === dayKey(Date.now() - 864e5) ? 'yesterday' : 'that day';
+  const hasBase = Object.values(di.base).some(v => v != null);
+  const better = di.improved.length ? di.improved.slice(0, 3).map(x => `${esc(x.k.name)} up ${fmt1(x.d)}`).join(', ') + ' on your earlier average'
+    : !di.scored.length ? 'Skill scores come from interviews and played cases.' : hasBase ? 'No skill moved up by 0.3 or more.' : 'This is your first scored day, so it’s your baseline.';
+  const note = Store.notes[key], tr = trendSvg(days); trendPts = tr.pts;
+  const card = (h, k, p, red) => `<div class="card${red ? ' red' : ''}"><h3>${h}</h3><div class="k">${k}</div><p>${p}</p></div>`;
   box.innerHTML = `<h1>Your progress</h1>
-  <div class="readout"><div class="big"><div class="s">${esc(dayLabel(key))}${key !== dayKey() ? ' · ' + esc(key) : ''}</div><div class="n">${fmt1(di.avgOverall)}<small> / 10</small></div><div class="v">${plural(di.ss.length, 'session')} · ${di.minutes} min</div><div class="s">${st ? `${st}-day streak · ` : ''}${plural(Store.sessions.length, 'session')}, ${totalMin} min in total${di.topics.length ? ' · ' + esc(di.topics.join(', ')) : ''}</div></div>
-  <div class="strips">${di.scored.length ? stripsHtml(di.today, di.base) : '<p class="muted">Skill scores come from case and guesstimate interviews. This day only had concept drills.</p>'}</div></div>
+  <div class="readout"><div class="big"><div class="s">${esc(dayLabel(key))}</div><div class="n">${fmt1(di.avgOverall)}<small> out of 10</small></div><div class="v">${plural(di.ss.length, 'session')}, ${di.minutes} min</div><div class="s">${st > 1 ? `You’ve practised ${st} days in a row. ` : ''}${plural(Store.sessions.length, 'session')} and ${totalMin} min so far.</div></div>
+  <div class="strips">${di.scored.length ? stripsHtml(di.today, di.base, day[0].toUpperCase() + day.slice(1)) : `<p class="muted" style="margin:0">Skill scores come from interviews and played cases. You only did drills ${day}.</p>`}</div></div>
   <div class="cards">
-    <div class="card"><h3>Where you improved</h3><div class="k">${di.improved[0] ? esc(di.improved[0].k.name) : '–'}</div><p>${improvedTxt}</p></div>
-    <div class="card red"><h3>Focus on next</h3><div class="k">${di.nextStep ? 'Next step' : (di.focus ? esc(di.focus.k.name) : '–')}</div><p>${di.nextStep ? esc(di.nextStep) : focusTxt}${di.dropped[0] ? ` · ${esc(di.dropped[0].k.name)} slipped ${fmt1(di.dropped[0].d)}` : ''}${di.focus ? ` · <a href="#lesson-${esc(di.focus.k.lesson)}">revise ${esc(di.focus.k.name.toLowerCase())}</a>` : ''}</p></div>
-    <div class="card"><h3>Strength this day</h3><div class="k">${di.tiedTop.length ? esc(di.tiedTop.map(x => x.k.name).join(' · ')) : '–'}</div><p>${di.strength ? fmt1(di.strength.v) + ' out of 5' : 'Needs a scored interview'}</p></div>
-    <div class="card red"><h3>Weakness this day</h3><div class="k">${di.tiedLow.length ? esc(di.tiedLow.map(x => x.k.name).join(' · ')) : '–'}</div><p>${di.weakness ? fmt1(di.weakness.v) + ' out of 5' + (di.weakness.b != null ? ` (your earlier average ${fmt1(di.weakness.b)})` : '') : 'Needs a scored interview'}</p></div>
+    ${card('What got better', di.improved[0] ? esc(di.improved[0].k.name) : '–', better)}
+    ${card('Best skill ' + day, di.tiedTop.length ? esc(di.tiedTop.map(x => x.k.name).join(', ')) : '–', di.strength ? fmt1(di.strength.v) + ' out of 5' : 'Needs a scored interview')}
+    ${card('Weakest skill ' + day, di.tiedLow.length ? esc(di.tiedLow.map(x => x.k.name).join(', ')) : '–', di.weakness ? `${fmt1(di.weakness.v)} out of 5${di.weakness.b != null ? `, usually ${fmt1(di.weakness.b)}` : ''}` : 'Needs a scored interview', 1)}
+    ${card('Work on next', di.focus ? esc(di.focus.k.name) : '–', `${di.nextStep ? esc(di.nextStep) + ' ' : ''}${di.focus ? `<a href="#lesson-${esc(di.focus.k.lesson)}">Go over ${esc(di.focus.k.name.toLowerCase())}</a>` : di.nextStep ? '' : 'Needs a scored interview'}`, 1)}
   </div>
   ${note ? `<div class="coach"><b>Coach’s note for ${esc(dayLabel(key).toLowerCase())}</b>\n${esc(note)}</div>` : ''}
-  <div class="row" style="margin:-8px 0 26px"><button class="btn small ${note ? 'ghost' : 'dark'}" type="button" data-act="coach" data-day="${esc(key)}" ${AI.state === 'off' ? 'disabled' : ''}>${note ? 'Rewrite the coach’s note' : 'Write a coach’s note for this day'}</button>${key !== days[0][0] ? `<button class="btn small ghost" type="button" data-act="day" data-day="${esc(days[0][0])}">Back to the latest day</button>` : ''}</div>
-  <h2>Overall strengths and weaknesses</h2>
+  <div class="row" style="margin:-6px 0 34px">${AI.state !== 'ready' ? '' : `<button class="btn small ${note ? 'ghost' : 'dark'}" type="button" data-act="coach" data-day="${esc(key)}">${note ? 'Rewrite the coach’s note' : 'Write a coach’s note for ' + day}</button>`}${key !== days[0][0] ? `<button class="btn small ghost" type="button" data-act="day" data-day="${esc(days[0][0])}">Back to your latest day</button>` : ''}</div>
+  <h2>Across your recent sessions</h2>
   <div class="cards">
-    <div class="card"><h3>Strongest skill</h3><div class="k">${wsSorted[0] ? esc(wsSorted[0].name) : '–'}</div><p>${wsSorted[0] ? fmt1(ws[wsSorted[0].id].v) + '/5, recent sessions weighted most' : 'Needs scored interviews'}</p></div>
-    <div class="card red"><h3>Weakest skill</h3><div class="k">${wsSorted.length > 1 ? esc(wsSorted[wsSorted.length - 1].name) : '–'}</div><p>${wsSorted.length > 1 ? fmt1(ws[wsSorted[wsSorted.length - 1].id].v) + `/5 · <a href="#lesson-${esc(wsSorted[wsSorted.length - 1].lesson)}">revise</a>` : 'Needs scored interviews'}</p></div>
-    <div class="card"><h3>Strongest topic</h3><div class="k">${tTried[0] ? esc(tTried[0].name) : '–'}</div><p>${tTried[0] ? fmt1(ts[tTried[0].id].avg) + '/10 over the last ' + Math.min(5, ts[tTried[0].id].n) + ' sessions' : 'Practise a few topics'}</p></div>
-    <div class="card red"><h3>Weakest topic</h3><div class="k">${tTried.length > 1 ? esc(tTried[tTried.length - 1].name) : '–'}</div><p>${tTried.length > 1 ? fmt1(ts[tTried[tTried.length - 1].id].avg) + '/10 recently' : 'Practise more topics to compare'}</p></div>
+    ${card('Strongest skill', best ? esc(best.name) : '–', best ? fmt1(ws[best.id].v) + ' out of 5' : 'Needs scored interviews')}
+    ${card('Weakest skill', worst ? esc(worst.name) : '–', worst ? `${fmt1(ws[worst.id].v)} out of 5. <a href="#lesson-${esc(worst.lesson)}">Go over it</a>` : 'Needs scored interviews', 1)}
+    ${card('Strongest topic', topT ? esc(topT.name) : '–', topT ? `${fmt1(ts[topT.id].avg)} out of 10` : 'Finish a few sessions first')}
+    ${card('Weakest topic', lowT ? esc(lowT.name) : '–', lowT ? `${fmt1(ts[lowT.id].avg)} out of 10. <a href="#lesson-${esc(lowT.lesson)}">Go over it</a>` : 'Try a second topic to compare', 1)}
   </div>
-  <h2>Score trend</h2><p class="muted">Average score per practice day (out of 10). The red dot is your latest day.</p>${trendHtml}
-  <h2 style="margin-top:26px">By topic</h2>
-  <div class="scroll"><table class="log"><tr><th>Topic</th><th>Sessions</th><th>Recent avg</th><th>Last practised</th><th></th></tr>${TOPICS.filter(t => t.id !== 'mixed').map(t => `<tr><td>${esc(t.name)}</td><td class="num">${ts[t.id].n}</td><td class="num">${ts[t.id].n ? fmt1(ts[t.id].avg) : '–'}</td><td>${ts[t.id].last ? esc(dayLabel(ts[t.id].last)) : '<span class="muted">Not yet</span>'}</td><td><button class="btn small ghost" type="button" data-act="practise-topic" data-topic="${t.id}">Practise</button></td></tr>`).join('')}</table></div>
-  <h2 style="margin-top:26px">Daily log</h2><p class="muted">Pick a day to see its improvements, focus area, strength and weakness at the top of this page. Open a session for its scorecard, or press Recap to go back through the interview, question by question.</p>
-  ${days.map(([k, ss], i) => { const d = dayInsight(k); return `<details class="day" ${k === key ? 'open' : ''}><summary><b>${esc(dayLabel(k))}</b><span>${ss.length} session${ss.length === 1 ? '' : 's'} · avg ${fmt1(d.avgOverall)}/10 · ${d.minutes} min</span><span class="chg">${d.improved[0] ? 'Improved: ' + esc(d.improved.slice(0, 2).map(x => x.k.name).join(', ')) : ''}${d.focus ? (d.improved[0] ? ' · ' : '') + 'Focus: ' + esc(d.focus.k.name) : ''}</span></summary>
-    <div class="row" style="margin:6px 0"><button class="btn small ghost" type="button" data-act="day" data-day="${esc(k)}">Show this day’s insights</button></div>
-    ${[...ss].reverse().map(s => `<div class="sessrow"><button type="button" class="sess" data-act="open-session" data-id="${esc(s.id)}"><span><b>${esc(s.caseTitle)}</b> <span class="muted">· ${esc(TOPIC[s.topic]?.name || '')}${s.mode === 'drill' ? ' drill' : ''}${s.mode === 'buddy' ? ' · with a friend' : ''}</span></span><span class="sc">${fmt1(s.overall)}</span><span class="x">${esc(s.verdict || '')}${s.summary ? ' · ' + esc(s.summary.slice(0, 160)) : ''}</span></button>${recapBtn(s, 'btn small ghost', ` aria-label="Recap: ${esc(s.caseTitle)}"`)}</div>`).join('')}</details>`; }).join('')}
-  <div class="row" style="margin-top:22px"><button class="btn small ghost" type="button" data-act="copy-data">Copy all my data (JSON)</button><span class="muted" id="copy-note"></span></div>`;
+  ${tr.pts.length ? `<h2>Average score by day, out of 10</h2>${tr.html}` : ''}
+  <h2 style="margin-top:36px">By topic</h2>
+  <div class="scroll" tabindex="0" role="region" aria-label="Scores by topic"><table class="log"><tr><th>Topic</th><th>Sessions</th><th>Recent average</th><th>Last practised</th><th><span class="sr">Action</span></th></tr>${TOPICS.filter(t => t.id !== 'mixed').map(t => `<tr><td>${esc(t.name)}</td><td class="num">${ts[t.id].n}</td><td class="num">${ts[t.id].n ? fmt1(ts[t.id].avg) : '–'}</td><td>${ts[t.id].last ? esc(dayLabel(ts[t.id].last)) : '<span class="muted">Not yet</span>'}</td><td><button class="btn small ghost" type="button" data-act="practise-topic" data-topic="${t.id}" aria-label="Practise ${esc(t.name)}">Practise</button></td></tr>`).join('')}</table></div>
+  <h2 style="margin-top:36px">Every session</h2>
+  ${days.map(([k, ss]) => { const d = k === key ? di : dayInsight(k); return `<details class="day" ${k === key ? 'open' : ''}><summary><b>${esc(dayLabel(k))}</b><span>${plural(ss.length, 'session')}, average ${fmt1(d.avgOverall)}, ${d.minutes} min</span>${d.focus ? `<span class="chg">Work on ${esc(d.focus.k.name.toLowerCase())}</span>` : ''}</summary>
+    ${[...ss].reverse().map(s => `<div class="sessrow"><a class="sess" href="#score-${esc(s.id)}"><span><b>${esc(s.caseTitle)}</b> <span class="muted">${esc([TOPIC[s.topic]?.name, modeWord(s)].filter(Boolean).join(', '))}</span></span><span class="sc">${s.unscored ? '' : scoreOf(s)}</span><span class="x">${s.unscored ? 'Not scored yet. Open it to get your scorecard.' : esc([s.verdict, (s.summary || '').slice(0, 170)].filter(Boolean).join('. '))}</span></a>${s.transcript?.length ? `<a class="btn small ghost" href="#recap-${esc(s.id)}" aria-label="Recap: ${esc(s.caseTitle)}">Recap</a>` : ''}</div>`).join('')}
+    ${k !== key ? `<button class="link" type="button" data-act="day" data-day="${esc(k)}">Show this day at the top</button>` : ''}</details>`; }).join('')}
+  ${data}`;
   trendObs?.disconnect();
   const svg = $('#trend');
   if (svg) { trendObs = new ResizeObserver(() => drawTrend(trendPts)); trendObs.observe(svg); drawTrend(trendPts); }
@@ -1059,16 +1343,9 @@ RECENT WEIGHTED SKILL AVERAGES: ${SKILLS.map(k => k.name + ' ' + fmt1(ws[k.id]?.
   }
   renderProgress();
 }
-function openSession(id) {
-  const s = Store.sessions.find(x => x.id === id); if (!s) return;
-  const base = skillBaseline(s.startedAt, s.id);
-  openDlg(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(s.caseTitle)}</h2><button class="btn small ghost" type="button" data-act="close-dlg">Close</button></div><p class="muted">${esc(dayLabel(s.date))} · ${new Date(s.startedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</p>${resultBody(s, base)}
-  <div class="row" style="margin-top:18px">${recapBtn(s, 'btn primary', ' data-act="close-dlg"')}${s.brief ? `<button class="btn dark" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : ''}<button class="btn ghost" type="button" data-act="del-session" data-id="${esc(s.id)}">Delete this session</button></div>`);
-}
 function showBrief(id) {
-  const s = Store.sessions.find(x => x.id === id) || (S.run?.result?.id === id ? S.run.result : null);
-  const b = s?.brief; if (!b) return;
-  openDlg(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(b.title)}</h2><button class="btn small ghost" type="button" data-act="close-dlg">Close</button></div><p class="muted">The interviewer’s notes and model solution, written by the AI for this session.</p><pre id="case-text"></pre>`);
+  const b = Store.sessions.find(x => x.id === id)?.brief; if (!b) return;
+  openDlg(`<div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><h2 style="margin:0">${esc(b.title)}</h2><button class="btn small ghost" type="button" data-act="close-dlg">Close</button></div><p class="muted" style="margin:8px 0 0">The interviewer’s notes and the model solution, written for this interview.</p><pre id="case-text" tabindex="0"></pre>`);
   $('#case-text').textContent = briefText(b);
 }
 
@@ -1077,42 +1354,30 @@ function showBrief(id) {
 // your scratchpad, then the feedback.
 function renderRecap() {
   const box = $('#recap'); if (!box) return;
-  const back = '<div class="crumb"><a href="#progress">← Back to your progress</a></div>';
+  const back = '<div class="crumb"><a href="#progress">← Your progress</a></div>';
   if (!Store.loaded) { box.innerHTML = back + '<p class="loading">Loading your session…</p>'; return; }
   const s = Store.sessions.find(x => x.id === S.recap);
-  if (!s) { box.innerHTML = back + '<div class="kick">Recap</div><h1>Session not found</h1><p>This session isn’t in your progress any more. It may have been deleted, or saved in another browser.</p><a class="btn primary" href="#progress">See your progress</a>'; return; }
-  const drill = s.mode === 'drill', tx = s.transcript || [], b = s.brief;
-  const noteAt = new Map((s.answerNotes || []).map(x => [x.i, x.note]));
+  if (!s) { box.innerHTML = back + '<h1>Session not found</h1><p>It may have been deleted, or saved in another browser.</p><a class="btn primary" href="#progress">See your progress</a>'; return; }
+  const drill = s.mode === 'drill', play = s.mode === 'play', tx = s.transcript || [], b = s.brief, mock = play ? MOCK[s.caseId] : null;
+  const noteAt = new Map((s.answerNotes || []).map(x => [x.i, x])), slipAt = new Map((s.slips || []).map(x => [x.i, x]));
   let n = 0;
   const lines = tx.map((m, i) => {
-    if (m.r === 'i') return `<div class="msg i"><span class="who">${drill ? 'Coach' : 'Interviewer'}</span><span>${esc(m.t)}</span></div>`;
-    const ask = m.t === HINT_MSG, note = noteAt.get(i);
-    return `<div class="msg c${ask ? ' ask' : ''}"><span class="who">${ask ? 'You asked for a hint' : 'Your answer ' + (++n)}</span><span>${esc(m.t)}</span></div>${note ? `<div class="mnote rnote"><b>Coach’s note</b>${esc(note)}</div>` : ''}`;
+    if (m.r === 'i') return `<div class="msg i"><span class="who">${drill ? 'Question' : 'Interviewer'}</span><span>${esc(m.t)}</span></div>${m.x && mock?.exhibits?.[m.x] ? exhibitHtml(mock.exhibits[m.x]) : ''}${m.bad ? '<div class="mnote inote"><b>The interviewer was wrong here</b>You had it right, so this doesn’t count against you.</div>' : ''}`;
+    const ask = isAsk(m.t), note = noteAt.get(i), slip = slipAt.get(i);
+    return `<div class="msg c${ask ? ' ask' : ''}"><span class="who">${m.t === HINT_MSG ? 'You asked for a hint' + (m.free ? ', which doesn’t count' : '') : ask ? 'You asked for a second look' : 'Your answer ' + (++n) + (m.ok === 1 ? ', number right' : m.ok === 0 ? ', number off' : '')}</span><span>${esc(m.t)}</span></div>${slip ? `<div class="mnote rnote"><b>The interviewer got this one wrong</b>${esc(slip.note)}</div>` : ''}${note ? `<div class="mnote rnote${s.noteLabel ? ' strong' : ''}"><b>${esc(s.noteLabel || 'Coach’s comment')}</b>${esc(note.note)}</div>` : ''}`;
   }).join('');
-  // Sessions saved before comments existed (or self-scored ones) can get them now.
-  const job = S.notesJob?.id === s.id ? S.notesJob : null;
-  const addBar = !drill && b && n && !noteAt.size ? `<div class="banner" id="notes-bar">${job?.busy
-    ? '<span>Writing a coach’s comment on each of your answers… This usually takes 10–40 seconds.</span>'
-    : `<span>${job?.err ? esc(job.err) : 'Get a short coach’s comment under each of your answers.'}</span><button class="btn small primary" type="button" data-act="add-notes" data-id="${esc(s.id)}">${job?.err ? 'Try again' : 'Add coach’s comments'}</button>`}</div>` : '';
-  const when = dayLabel(s.date) + ', ' + new Date(s.startedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  const meta = [(TOPIC[s.topic]?.name || '') + (drill ? ' drill' : ''), s.difficulty, s.mode === 'buddy' ? 'with a friend' : '', when, durLabel(s.durationSec || 0), s.hints ? plural(s.hints, 'hint') : ''].filter(Boolean).join(' · ');
-  const bad = /border|needs|weak|patchy/i.test(s.verdict || '');
-  const li = a => a && a.length ? '<ul>' + a.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="muted">Nothing noted.</p>';
-  box.innerHTML = `${back}<div class="kick">Recap</div><h1>${esc(s.caseTitle)}</h1><p class="muted">${esc(meta)}</p>
-  <div class="rmeta"><span class="rscore">${fmt1(s.overall)}<small> / 10</small></span>${s.verdict ? `<b class="${bad ? 'red' : ''}">${esc(s.verdict)}</b>` : ''}</div>
-  ${s.summary ? `<p class="rsum">${esc(s.summary)}</p>` : ''}
-  ${b?.prompt ? `<div class="mprompt"><b>${b.kind === 'guess' ? 'The question' : 'The case'}</b>${esc(b.prompt)}</div>` : ''}
-  <h2>${drill ? 'The drill' : 'The interview'}</h2>${addBar}
-  ${tx.length ? `<div class="tx" aria-label="Interview transcript">${lines}</div>` : '<p class="muted">No transcript was saved for this session.</p>'}
+  // Interviews scored before comments existed, or scored by hand, can get them now.
+  const job = S.notesJob?.id === s.id ? S.notesJob : null, scoring = S.scoring[s.id]?.busy;
+  const bar = s.unscored ? `<div class="banner" role="status"><span>${scoring ? 'Your scorecard is being written. The coach’s comments will appear under your answers when it’s ready.' : 'This interview has no scorecard yet, so there are no coach’s comments.'}</span><a class="btn small primary" href="#score-${esc(s.id)}">See my scorecard</a></div>`
+    : !drill && b && n && !noteAt.size ? `<div class="banner" id="notes-bar">${job?.busy ? '<span>Writing a comment on each of your answers. This usually takes 10 to 40 seconds.</span>' : `<span>${job?.err ? esc(job.err) : 'Get a short coach’s comment under each answer.'}</span><button class="btn small primary" type="button" data-act="add-notes" data-id="${esc(s.id)}">${job?.err ? 'Try again' : 'Add comments'}</button>`}</div>` : '';
+  const meta = [TOPIC[s.topic]?.name, modeWord(s), s.difficulty, whenLabel(s), durLabel(s.durationSec || 0), s.hints ? plural(s.hints, 'hint') : ''].filter(Boolean).join(' · ');
+  box.innerHTML = `${back}<h1>Recap: ${esc(s.caseTitle)}</h1><p class="muted">${esc(meta)}</p>
+  ${s.unscored ? '' : `<div class="rmeta"><span class="rscore">${scoreOf(s)}<small> out of 10</small></span>${s.verdict ? `<b>${esc(s.verdict)}</b>` : ''}</div>${s.summary ? `<p class="rsum">${esc(s.summary)}</p>` : ''}`}
+  ${b?.prompt && !play ? `<div class="mprompt"><b>${b.kind === 'guess' ? 'The question' : 'The case'}</b>${esc(b.prompt)}</div>` : ''}
+  <h2 style="margin-top:26px">${drill ? 'Question by question' : 'The interview'}</h2>${bar}
+  ${tx.length ? `<div class="tx" role="group" aria-label="Transcript">${lines}</div>` : '<p class="muted">No transcript was saved for this session.</p>'}
   ${s.scratch ? `<h2>Your scratchpad</h2><div class="rpad">${esc(s.scratch)}</div>` : ''}
-  <h2>How you did</h2>
-  <div class="fbgrid fb">
-    <div><h3>What went well</h3>${li(s.strengths)}</div>
-    <div><h3>What to fix next time</h3>${li(s.improvements)}</div>
-    <div><h3>${drill ? 'Concepts to revise' : 'Insights you missed'}</h3>${li(s.missed)}</div>
-    <div>${s.modelApproach ? `<h3>How the model solution cracks it</h3><p>${esc(s.modelApproach)}</p>` : ''}${s.nextDrill ? `<h3>Your next drill</h3><p>${esc(s.nextDrill)}</p>` : ''}</div>
-  </div>
-  <div class="row" style="margin-top:22px">${b ? `<button class="btn dark" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : `<button class="btn ghost" type="button" data-act="drill-again" data-topic="${esc(s.topic)}">Another drill</button>`}<button class="btn ghost" type="button" data-act="open-session" data-id="${esc(s.id)}">Full scorecard</button><a class="btn primary" href="#progress">Back to your progress</a></div>`;
+  <div class="row"><a class="btn primary" href="#score-${esc(s.id)}">${s.unscored ? 'See my scorecard' : 'Scorecard and detailed result'}</a>${b ? `<button class="btn" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : ''}${againBtn(s)}</div>`;
 }
 async function addNotes(id) {
   const s = Store.sessions.find(x => x.id === id); if (!s || S.notesJob?.busy) return;
@@ -1126,7 +1391,7 @@ async function addNotes(id) {
   }
   const notes = answerNotes(out?.answer_notes, s.transcript || [], 0);
   const cur = Store.sessions.find(x => x.id === id);
-  S.notesJob = notes.length ? null : { id, err: 'No comments came back that time.' };
+  S.notesJob = notes.length ? null : { id, err: 'No comments came back this time.' };
   if (notes.length && cur) updateSession({ ...cur, answerNotes: notes });
   if (S.view === 'recap') renderRecap();
 }
@@ -1136,77 +1401,191 @@ function updateSession(rec) {
   LS.set('cpd.sessions', Store.sessions);
   remoteWrite(() => Store.col.doc(rec.id).set(rec));
 }
+// Everything the doubt chat may know about the page you are on. Nothing here gives away an answer you haven’t reached yet.
+function pageContext() {
+  const v = S.view, cut = (t, n = 9000) => String(t || '').slice(0, n);
+  if (v === 'learn' && LESSON[S.lesson]) { const l = LESSON[S.lesson]; return { title: l.title, text: `The lesson “${l.title}” (module: ${l.mod.title}):\n${cut(stripHtml(l.html))}`, ask: ['Explain this in simpler words', 'Give me an example with numbers', 'How would an interviewer test this?'] }; }
+  if (v === 'mock') { const m = MOCK[location.hash.slice(6)]; if (m) return { title: m.title, text: `A written example case, which the student is reading in full.\nPROMPT: ${m.prompt}\n${Object.values(m.exhibits || {}).map(exhibitText).join('\n')}\n${cut(m.flow.map(([w, t]) => (w === 'i' ? 'Interviewer: ' : w === 'c' ? 'Candidate: ' : 'Coach’s note: ') + t).join('\n'), 11000)}`, ask: ['Why is this a strong structure?', 'Go through the maths step by step', 'What else could the candidate have said?'] }; }
+  const sid = v === 'score' ? S.score : v === 'recap' ? S.recap : v === 'practice' && S.run?.status === 'ended' ? S.run.id : '';
+  const s = sid && Store.sessions.find(x => x.id === sid);
+  const nth = new Map(answerIdx(s?.transcript || []).map((i, k) => [i, `Answer ${k + 1}: `]));
+  if (s) return { title: (v === 'recap' ? 'Recap: ' : 'Scorecard: ') + s.caseTitle, text: `The student’s own finished session “${s.caseTitle}” (${modeWord(s)}, ${s.unscored ? 'not scored yet' : scoreOf(s) + ' out of 10'}).\n${s.scores ? 'Skills out of 5: ' + SKILLS.map(k => k.name + ' ' + (s.scores[k.id] == null ? 'n/a' : fmt1(s.scores[k.id]))).join(', ') + '\n' : ''}${s.improvements?.length ? 'To fix: ' + s.improvements.join(' | ') + '\n' : ''}${s.missed?.length ? 'Missed: ' + s.missed.join(' | ') + '\n' : ''}${s.slips?.length ? 'Where the interviewer was wrong and the student was right: ' + s.slips.map(x => (nth.get(x.i) || '') + x.note).join(' | ') + '\n' : ''}${s.brief ? 'NOTES AND MODEL SOLUTION:\n' + cut(briefText(s.brief), 6000) + '\n' : ''}TRANSCRIPT (I is the interviewer, C1, C2 and so on are the student’s answers):\n${cut(numberedTranscript(s.transcript || []), 40000)}${s.answerNotes?.length ? '\n' + (s.noteLabel || 'Coach’s comment').toUpperCase() + 'S:\n' + cut(s.answerNotes.map(x => '- ' + (nth.get(x.i) || '') + x.note).join('\n'), 9000) : ''}`, ask: ['What should I fix first?', 'Show me a better opening for this case', 'Give me one exercise for my weakest skill'] };
+  return Views.context(v) || { title: 'CaseKraft', text: '', ask: ['I have two weeks. Where do I start?', 'What does MECE mean? Give me an example', 'How are McKinsey interviews different?'] };
+}
+const exhibitText = x => `${x.title}\n${[x.head, ...x.rows].map(r => r.join(' | ')).join('\n')}`;
+
+// Bring sessions over from another copy of the site (or the earlier dashboard): the text that “Copy all my data” makes.
+const cleanSession = x => {
+  if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !/^[a-z0-9]{6,40}$/i.test(x.id) || !Number.isFinite(x.startedAt)) return null;
+  const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', list = (v, n, k) => Array.isArray(v) ? v.slice(0, n).map(t => str(t, k)).filter(Boolean) : [];
+  const scores = x.scores && typeof x.scores === 'object' ? Object.fromEntries(SKILLS.map(k => [k.id, typeof x.scores[k.id] === 'number' ? clamp(x.scores[k.id], 1, 5) : null])) : null;
+  return {
+    kind: 'session', v: 1, id: x.id, date: dayKey(x.startedAt), startedAt: x.startedAt, endedAt: Number(x.endedAt) || x.startedAt, durationSec: clamp(Number(x.durationSec) || 0, 0, 86400),
+    mode: ['case', 'drill', 'buddy', 'play'].includes(x.mode) ? x.mode : 'case', topic: TOPIC[x.topic] ? x.topic : 'mixed', caseId: str(x.caseId, 40), caseTitle: str(x.caseTitle, 120) || 'Imported session', caseSrc: str(x.caseSrc, 80), difficulty: str(x.difficulty, 20), firm: str(x.firm, 40), hints: clamp(Number(x.hints) || 0, 0, 99),
+    scores, overall: typeof x.overall === 'number' ? clamp(x.overall, 0, 10) : null, verdict: str(x.verdict, 30), summary: str(x.summary, 600), strengths: list(x.strengths, 4, 600), improvements: list(x.improvements, 4, 600), missed: list(x.missed, 5, 600), modelApproach: str(x.modelApproach, 1500), nextDrill: str(x.nextDrill, 400),
+    drill: x.drill ? { correct: Number(x.drill.correct) || 0, total: Number(x.drill.total) || 0 } : null, brief: x.brief && typeof x.brief === 'object' ? { ...normBrief({ ...x.brief, answer_logic: x.brief.answerLogic }, { topic: TOPIC[x.brief.topic] ? x.brief.topic : 'mixed', kind: x.brief.kind === 'guess' ? 'guess' : 'case', difficulty: str(x.brief.difficulty, 20), style: str(x.brief.style, 20), industry: str(x.brief.industry, 60) }) } : null,
+    scratch: str(x.scratch, 4000), transcript: Array.isArray(x.transcript) ? x.transcript.slice(-80).map(m => ({ r: m?.r === 'i' ? 'i' : 'c', t: str(m?.t, 2500), ...(typeof m?.x === 'string' ? { x: m.x.slice(0, 10) } : {}), ...(m?.ok === 0 || m?.ok === 1 ? { ok: m.ok } : {}), ...(m?.bad ? { bad: 1 } : {}), ...(m?.free ? { free: 1 } : {}) })) : [],
+    slips: Array.isArray(x.slips) ? x.slips.slice(0, 12).map(a => ({ i: Number(a?.i) || 0, note: str(a?.note, 600) })).filter(a => a.note) : [],
+    answerNotes: Array.isArray(x.answerNotes) ? x.answerNotes.slice(0, 80).map(a => ({ i: Number(a?.i) || 0, note: str(a?.note, 1500) })).filter(a => a.note) : [], ...(x.noteLabel ? { noteLabel: str(x.noteLabel, 40) } : {}), ...(x.unscored ? { unscored: true } : {})
+  };
+};
+const cleanChat = c => typeof c?.id === 'string' && /^[a-z0-9]{6,40}$/i.test(c.id) && Number.isFinite(c.at) && Array.isArray(c.msgs) ? {
+  id: c.id, at: c.at, msgs: c.msgs.slice(-80).map(m => ({ r: ['u', 'a', 'e'].includes(m?.r) ? m.r : 'n', t: String(m?.t ?? '').slice(0, 6000), ...(typeof m?.q === 'string' ? { q: m.q.slice(0, 600) } : {}), ...(typeof m?.p === 'string' ? { p: m.p.slice(0, 120) } : {}) }))
+} : null;
+// Ticks from the plan, the drills and the quick checks. What is already here wins.
+function pasteTicks(d) {
+  let n = 0;
+  for (const k of ['plan', 'done', 'quiz']) {
+    const far = d?.[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) ? d[k] : {}, near = LS.get('ck.' + k, {});
+    const add = Object.entries(far).slice(0, 1500).filter(([id, v]) => /^[a-z0-9:.-]{1,80}$/i.test(id) && !(id in near) && (k === 'quiz' ? v && typeof v === 'object' : Number.isFinite(v)))
+      .map(([id, v]) => [id, k === 'quiz' ? Object.fromEntries(Object.entries(v).filter(([q, x]) => /^[0-9]$/.test(q) && [0, 1, 2].includes(x))) : v]);
+    if (add.length) { LS.set('ck.' + k, { ...Object.fromEntries(add), ...near }); n += add.length; }
+  }
+  return n;
+}
+function openPaste() {
+  openDlg('<h2>Bring your data here</h2><p>On the other page, open Progress and press “Copy all my data”. Then paste it below. Sessions you already have stay as they are.</p><textarea id="paste-area" rows="8" aria-label="Your copied data"></textarea><p id="paste-msg" class="no" role="status" style="min-height:1.6em;margin:8px 0 0"></p><div class="row"><button class="btn primary" type="button" data-act="paste-go">Add it</button><button class="btn ghost" type="button" data-act="close-dlg">Cancel</button></div>');
+  $('#paste-area').focus();
+}
+function pasteData() {
+  let d; try { d = JSON.parse($('#paste-area').value); } catch { d = null; }
+  const list = (Array.isArray(d?.sessions) ? d.sessions : []).map(x => { try { return cleanSession(x); } catch { return null; } }).filter(Boolean), have = new Set(Store.sessions.map(s => s.id)), add = list.filter(s => !have.has(s.id));
+  const learned = (Array.isArray(d?.learned) ? d.learned : []).filter(id => LESSON[id]);
+  const ticks = pasteTicks(d), chats = (Array.isArray(d?.chats) ? d.chats : []).slice(-60).map(cleanChat).filter(Boolean);
+  if (!list.length && !learned.length && !ticks && !chats.length) { $('#paste-msg').textContent = 'That doesn’t look like copied data. Copy it again and paste all of it.'; return; }
+  Store.sessions = [...Store.sessions, ...add].sort((a, b) => a.startedAt - b.startedAt); LS.set('cpd.sessions', Store.sessions);
+  LS.set('cpd.deleted', LS.get('cpd.deleted', []).filter(id => !add.some(s => s.id === id)));
+  for (const [k, v] of Object.entries(d.notes && typeof d.notes === 'object' ? d.notes : {})) if (/^\d{4}-\d\d-\d\d$/.test(k) && typeof v === 'string' && !Store.notes[k]) saveNote(k, v.slice(0, 2000));
+  if (learned.length) { const s = new Set([...Store.learned, ...learned]); Store.learned = s; LS.set('cpd.learned', [...s]); }
+  if (learned.length || ticks) savePrefs();
+  if (chats.length) Chat.merge(chats);
+  pushMissing(have); onDataChanged();
+  openDlg(`<h2>Done</h2><p>${plural(add.length, 'session')} added${learned.length ? ' and ' + plural(learned.length, 'lesson') + ' ticked off' : ''}${ticks ? ', with your ticks from the plan and the drills' : ''}.</p><button class="btn primary" type="button" data-act="close-dlg">See my progress</button>`);
+}
 
 /* ------------------------------ dialog ------------------------------ */
 let lastFocus = null;
-function openDlg(html) { lastFocus = document.activeElement; $('#dlg-box').innerHTML = html; $('#dlg').classList.remove('hide'); const f = $('#dlg-box button, #dlg-box a, #dlg-box input'); f?.focus(); }
-function closeDlg() { $('#dlg').classList.add('hide'); $('#dlg-box').innerHTML = ''; lastFocus?.focus?.(); }
+const DLG_REST = ['claude-header', 'main', '.foot', '#ask-open', '#ask'];   // out of reach while a dialog is open
+function openDlg(html) {
+  if ($('#dlg').classList.contains('hide')) lastFocus = document.activeElement;
+  $('#dlg-box').innerHTML = html; $('#dlg').classList.remove('hide');
+  for (const s of DLG_REST) $(s).inert = true;
+  $('#dlg-box button, #dlg-box a, #dlg-box input')?.focus();
+}
+function closeDlg() {
+  if ($('#dlg').classList.contains('hide')) return;
+  $('#dlg').classList.add('hide'); $('#dlg-box').innerHTML = '';
+  for (const s of DLG_REST) $(s).inert = false;
+  lastFocus?.focus?.({ preventScroll: true });
+}
+// Escape or a change of page: a question counts as answered with no. False if no dialog was open.
+function dismissDlg() {
+  if ($('#dlg').classList.contains('hide')) return false;
+  if ($('#dlg-no')) $('#dlg-no').click(); else closeDlg();
+  return true;
+}
+
+/* ------------------------------ the other two files ------------------------------ */
+const api = {
+  $, $$, esc, pad, dayKey, dayLabel, mmss, durLabel, plural, newId, avg, fmt1, clamp, LS, stripHtml, shuffled, copyText, num,
+  TOPICS, TOPIC, CASE_TOPICS, SKILLS, LESSONS, LESSON, MODS, MOCKS, MOCK, S, Store, AI, AI_OFF, DICT, IN_CLAUDE,
+  topicWord, bestPlay, tickHtml, exhibitHtml, exhibitText, keep, setLearned, saveSession, remoteWrite, onDataChanged, stopSpeaking,
+  openDlg, closeDlg, confirmDlg, aiErrorText, pageContext, route, INDUSTRIES
+};
+const Views = window.CK_VIEWS(api);
+const Chat = window.CK_CHAT(api);
 
 /* ------------------------------ events ------------------------------ */
-document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-act]'); if (!t) return;
-  const a = t.dataset.act;
-  if (a === 'topic') { S.practice.topic = t.dataset.topic; if (TOPIC[S.practice.topic].drillOnly) S.practice.mode = 'drill'; renderTopics(); renderModeSeg(); }
-  else if (a === 'gen') { e.preventDefault(); closeDlg(); startGenerated({ topic: t.dataset.topic, difficulty: t.dataset.diff || '' }); }
-  else if (a === 'gen-retry') { const g = S.lastGen || {}; startGenerated(g.over || {}, !!g.buddy); }
-  else if (a === 'practise-topic') { closeDlg(); S.practice.topic = t.dataset.topic; S.practice.mode = TOPIC[t.dataset.topic]?.drillOnly ? 'drill' : 'case'; if (S.run && S.run.status !== 'live') S.run = null; location.hash = '#practice'; renderPractice(); }
-  else if (a === 'toggle-learned') setLearned(S.lesson, !Store.learned.has(S.lesson));
-  else if (a === 'resume') { const saved = LS.get('cpd.run', null); if (saved?.run) { S.run = saved.run; S.run.status = 'live'; showRunUI(); $('#scratch').value = saved.run.scratch || ''; if (S.run.msgs.length && S.run.msgs[S.run.msgs.length - 1].r === 'c') interviewerTurn(); } }
-  else if (a === 'discard-saved') { clearSavedRun(); renderResume(); }
-  else if (a === 'reco') { S.practice.topic = t.dataset.topic; S.practice.mode = t.dataset.mode; renderTopics(); renderModeSeg(); startRandom(t.dataset.diff || ''); }
-  else if (a === 'retry-eval') { if (S.run) { renderScoring(); evaluate(S.run); } }
-  else if (a === 'self-score') selfScoreForm();
-  else if (a === 'save-self') saveSelf();
-  else if (a === 'back-setup') { stopRun(); S.run = null; clearSavedRun(); renderPractice(); window.scrollTo({ top: 0 }); }
-  else if (a === 'drill-again') { if (!(await leaveRunOk())) return; stopRun(); clearSavedRun(); S.run = null; startDrill(t.dataset.topic); }
-  else if (a === 'show-brief') showBrief(t.dataset.id);
-  else if (a === 'redo') redoCase(t.dataset.id);
-  else if (a === 'open-session') openSession(t.dataset.id);
-  else if (a === 'add-notes') addNotes(t.dataset.id);
-  else if (a === 'del-session') { const ok = await confirmDlg('Delete this session from your progress?', 'Delete', 'Keep'); if (ok) deleteSession(t.dataset.id); }
-  else if (a === 'close-dlg') closeDlg();
-  else if (a === 'day') { S.progressDay = t.dataset.day; renderProgress(); window.scrollTo({ top: 0 }); }
-  else if (a === 'coach') writeCoachNote(t.dataset.day, t);
-  else if (a === 'copy-data') {
-    try { await navigator.clipboard.writeText(JSON.stringify({ sessions: Store.sessions, learned: [...Store.learned], notes: Store.notes }, null, 1)); $('#copy-note').textContent = 'Copied.'; }
-    catch { $('#copy-note').textContent = 'Copy was blocked by the browser.'; }
-  }
-});
 function startRandom(diff) {
+  if (AI.state === 'off' && !IN_CLAUDE) { copyText(portablePrompt(), $('#start-random')); return; }
   if (S.practice.mode === 'drill') { startDrill(S.practice.topic); return; }
-  startGenerated(typeof diff === 'string' && diff ? { difficulty: diff } : {});
+  startGenerated(diff ? { difficulty: diff } : {});
 }
-$('#start-random').addEventListener('click', startRandom);
+const ACTS = {
+  skip(t, e) { e.preventDefault(); $('#main').focus(); },
+  topic(t) { S.practice.topic = t.dataset.topic; if (TOPIC[S.practice.topic].drillOnly) S.practice.mode = 'drill'; for (const b of $$('#topic-grid button')) b.setAttribute('aria-pressed', String(b === t)); renderModeSeg(); },
+  gen(t) { closeDlg(); startGenerated({ topic: t.dataset.topic, difficulty: t.dataset.diff || '' }); },
+  'gen-retry'() { const g = S.lastGen || {}; startGenerated(g.over || {}, !!g.buddy); },
+  'practise-topic'(t) { const p = S.practice; p.topic = t.dataset.topic; p.mode = TOPIC[p.topic]?.drillOnly ? 'drill' : 'case'; if (S.run && S.run.status !== 'live') S.run = null; goRoom(); },
+  'toggle-learned'() { setLearned(S.lesson, !Store.learned.has(S.lesson)); $('#lmeta button')?.focus({ preventScroll: true }); },
+  resume() {
+    const saved = LS.get('cpd.run', null); if (!saved?.run) return;
+    S.run = { ...saved.run, status: 'live' }; S.run.startedAt += Date.now() - saved.at;   // the clock stood still while you were away
+    goRoom(); showRunUI(); $('#scratch').value = saved.run.scratch || '';
+    if (!S.run.msgs.length || S.run.msgs[S.run.msgs.length - 1].r === 'c') interviewerTurn();
+  },
+  'discard-saved'() { clearSavedRun(); renderResume(); Views.dataChanged(S.view); },
+  reco(t) { S.practice.topic = t.dataset.topic; S.practice.mode = t.dataset.mode; renderTopics(); renderModeSeg(); startRandom(t.dataset.diff || ''); },
+  'score-now'(t) { scoreSession(t.dataset.id); },
+  'score-again'(t) { scoreSession(t.dataset.id, true); },
+  contest(t) { if (S.busy || S.run?.status !== 'live') return; sendAnswer(CHECK_MSGS[Number(t.dataset.k) || 0]); $('#answer').focus({ preventScroll: true }); },
+  'self-score'(t) { S.selfFor = t.dataset.id; $('#score').innerHTML = ''; renderScore(); $('#self-sliders input')?.focus(); },
+  'self-cancel'() { S.selfFor = null; $('#score').innerHTML = ''; renderScore(); },
+  'save-self'() { saveSelf(); },
+  'back-setup'() { stopRun(); S.run = null; clearSavedRun(); goRoom(); window.scrollTo(0, 0); },
+  async 'drill-again'(t) { if (!(await leaveRunOk())) return; stopRun(); clearSavedRun(); S.run = null; startDrill(t.dataset.topic); },
+  'show-brief'(t) { showBrief(t.dataset.id); },
+  redo(t) { redoCase(t.dataset.id); },
+  'add-notes'(t) { addNotes(t.dataset.id); },
+  async 'del-session'(t) { if (!(await confirmDlg('Delete this session from your progress? You can’t get it back.', 'Delete it', 'Keep it'))) return; S.scoring[t.dataset.id]?.ctl?.abort(); deleteSession(t.dataset.id); location.hash = '#progress'; },
+  'close-dlg'() { closeDlg(); },
+  day(t) { S.progressDay = t.dataset.day; renderProgress(); window.scrollTo(0, 0); $('#progress h1').tabIndex = -1; $('#progress h1').focus({ preventScroll: true }); },
+  coach(t) { writeCoachNote(t.dataset.day, t); },
+  'copy-data'(t) { copyText(JSON.stringify({ sessions: Store.sessions, learned: [...Store.learned], notes: Store.notes, plan: LS.get('ck.plan', {}), done: LS.get('ck.done', {}), quiz: LS.get('ck.quiz', {}), chats: LS.get('ck.chats', []) }), t); },
+  'open-paste'() { openPaste(); },
+  'paste-go'() { pasteData(); },
+  quiz(t) { answerQuiz(Number(t.dataset.q), Number(t.dataset.k)); },
+  'quiz-again'() { keep('quiz', S.lesson, null); renderQuiz(0); },
+  'carry-on'() { carryOn(); },
+  speak(t) { speak(t); },
+  ask() { Chat.open(); }
+};
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const f = ACTS[t.dataset.act] || Views.acts[t.dataset.act] || Chat.acts[t.dataset.act];
+  if (f) f(t, e);
+});
+$('#start-random').addEventListener('click', () => startRandom());
 $('#start-buddy').addEventListener('click', () => startGenerated({}, true));
 $('#mode-seg').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (!b || b.disabled) return; S.practice.mode = b.dataset.mode; renderModeSeg(); });
 $('#f-diff').addEventListener('change', e => { S.practice.difficulty = e.target.value; });
 $('#f-ind').addEventListener('change', e => { S.practice.industry = e.target.value; });
 $('#f-style').addEventListener('change', e => { S.practice.style = e.target.value; });
 $('#f-speed').addEventListener('change', e => { S.practice.speed = e.target.value; LS.set('cpd.speed', e.target.value); });
-for (const id of ['#lesson-search', '#lesson-search-m']) $(id).addEventListener('input', e => { learnFilter = e.target.value; $('#lesson-search').value = learnFilter; $('#lesson-search-m').value = learnFilter; renderLearnNav(); });
-$('#lesson-select').addEventListener('change', e => { location.hash = '#lesson-' + e.target.value; });
+for (const id of ['#lesson-search', '#lesson-search-m']) $(id).addEventListener('input', e => { learnFilter = e.target.value; for (const x of ['#lesson-search', '#lesson-search-m']) if ($(x) !== e.target) $(x).value = learnFilter; renderLearnNav(); });
+$('#lesson-select').addEventListener('change', e => { if (LESSON[e.target.value]) location.hash = '#lesson-' + e.target.value; });
 $('#composer').addEventListener('submit', e => { e.preventDefault(); sendAnswer(); });
 $('#answer').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendAnswer(); } });
-$('#answer').addEventListener('input', () => { if (!DICT.listening) DICT.base = $('#answer').value; });
 $('#run-hint').addEventListener('click', () => { if (!S.run || S.busy) return; S.run.hints++; sendAnswer(HINT_MSG); });
-$('#run-end').addEventListener('click', () => { if (S.busy) S.ctl?.abort(); finishRun(false); });
+$('#run-end').addEventListener('click', () => finishRun(false));
 $('#run-quit').addEventListener('click', async () => { if (await confirmDlg('Quit this interview without a score?', 'Quit', 'Keep going')) quitRun(); });
 $('#stop-gen').addEventListener('click', () => S.ctl?.abort());
 $('#scratch').addEventListener('input', () => { clearTimeout(S.scratchT); S.scratchT = setTimeout(persistRun, 600); });
-$('#mic').addEventListener('click', () => {
-  const d = DICT.d; if (!d) return;
-  if (DICT.listening) { d.stop().catch(() => {}); return; }
-  DICT.base = $('#answer').value.trim();
-  d.start().catch(err => { if (err?.code === 'not_granted') $('#mic').classList.add('hide'); });
+$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg' && !$('#dlg-yes')) closeDlg(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  tipOff();
+  if (!dismissDlg()) Chat.escape(e);
 });
-$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeDlg(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').classList.contains('hide')) closeDlg(); });
 document.addEventListener('input', e => { if (e.target.matches('#self-sliders input')) e.target.nextElementSibling.textContent = e.target.value; });
-addEventListener('hashchange', route);
+addEventListener('hashchange', () => { dismissDlg(); route(); });   // a dialog belongs to the page it was opened on
+
+// Chart tooltips: anything with data-tip="what|value" shows one on hover and on keyboard focus.
+const tip = document.createElement('div'); tip.className = 'tip2 hide'; tip.setAttribute('aria-hidden', 'true'); document.body.append(tip);
+function tipOff() { tip.classList.add('hide'); }
+function tipOn(t) {
+  const [what, value] = t.dataset.tip.split('|'), b = document.createElement('b'); b.textContent = value; tip.textContent = ''; tip.append(b, what);
+  tip.classList.remove('hide');
+  const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px'; tip.style.top = (r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8) + 'px';
+}
+for (const ev of ['pointerover', 'focusin']) document.addEventListener(ev, e => { const t = e.target.closest?.('[data-tip]'); if (t) tipOn(t); else tipOff(); });
+addEventListener('scroll', tipOff, { capture: true, passive: true });
+
 /* ------------------------------ boot ------------------------------ */
 function snapshot() {
   return {
-    view: S.view, lesson: S.lesson, progressDay: S.progressDay, practice: S.practice,
+    view: S.view, progressDay: S.progressDay, practice: S.practice,
     run: S.run && S.run.status === 'live' && S.run.mode !== 'buddy' ? { ...S.run } : null,
     answer: $('#answer')?.value || '', scratch: $('#scratch')?.value || ''
   };
@@ -1214,24 +1593,22 @@ function snapshot() {
 function start(data) {
   data = data || {};
   const hdr = $('claude-header');
-  const setHH = () => document.documentElement.style.setProperty('--hh', hdr.offsetHeight + 'px');
+  const setHH = () => document.documentElement.style.setProperty('--hh', hdr.offsetHeight + (parseFloat(getComputedStyle(hdr).top) || 0) + 'px');
   setHH(); new ResizeObserver(setHH).observe(hdr);
-  S.practice.speed = LS.get('cpd.speed', 'quick');
   if (data.practice) S.practice = { ...S.practice, ...data.practice };
+  S.practice.speed = LS.get('cpd.speed', 'default') === 'complex' ? 'complex' : 'default';
   $('#f-ind').innerHTML = '<option value="">Any industry</option>' + INDUSTRIES.map(x => `<option>${esc(x)}</option>`).join('');
   $('#f-speed').value = S.practice.speed; $('#f-diff').value = S.practice.difficulty || ''; $('#f-ind').value = S.practice.industry || ''; $('#f-style').value = S.practice.style || '';
-  if (data.lesson && LESSON[data.lesson]) S.lesson = null, LS.set('cpd.lesson', data.lesson);
   if (data.progressDay) S.progressDay = data.progressDay;
-  route();
+  setBankLine();
+  route(); booted = true;
   if (data.run && data.run.status === 'live') {
-    S.run = data.run; showRunUI(); $('#answer').value = data.answer || ''; $('#scratch').value = data.scratch || '';
-    if (data.view !== 'practice') location.hash = '#practice';
+    S.run = data.run; goRoom(); showRunUI(); $('#answer').value = data.answer || ''; $('#scratch').value = data.scratch || '';
   }
   window.claude?.hot?.snapshot?.(snapshot);
-  setBankLine();
   initStore();
   initAI();
   initDictation();
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
-}
+})();
