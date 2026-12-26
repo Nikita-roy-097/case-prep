@@ -12,7 +12,7 @@ What is on it:
 - drills: maths sprints, 15 guesstimates, 8 structures, 8 charts
 - a list of casebooks from 48 business schools, and a finder for 435 cases in 12 Indian casebooks
 - “Ask a doubt”, a chat that keeps the whole conversation on screen
-- your own Claude, if you have one: buttons open it with the interview, your question or your scorecard already written, and you only press send
+- your own Claude, if you have one: a button opens it in a small window next to the site, with the whole interview already written, and you only press send. At the end Claude gives you a link, and pressing it saves your scorecard here, in your progress and your account. If the link fails, you paste the scorecard instead. Your doubts, a second opinion on a scorecard and a coach’s note work the same way, without the link
 - a progress page that works like a game: every session earns points for good answers, a harder case and a quicker finish, and is a match against your own last one of the same kind. It says in plain words whether you’re getting better, holding steady or slipping, shows your level, and offers the next match
 - accounts, once they are turned on (see below): people sign in with Google or an email address, and find their progress on every device. Until then, and for everyone who doesn’t sign in, progress stays in the browser
 
@@ -31,7 +31,7 @@ Then open http://127.0.0.1:8123.
 | File | What it holds |
 | --- | --- |
 | `index.html` | the page and its fixed parts |
-| `config.js` | the two settings: accounts, and the address of the Claude version |
+| `config.js` | the settings for accounts |
 | `style.css` | all styles, light and dark |
 | `app.js` | navigation, live interviews, scoring, recaps, saving |
 | `gen.js`, `gen-entry-pricing.js`, `gen-growth-deals.js`, `gen-ops-estimates.js` | the case writer: 27 kinds of case, the schools whose books have them, and the made-up companies and numbers |
@@ -46,7 +46,7 @@ Then open http://127.0.0.1:8123.
 | `play-….js`, one for each type | the texts of the written cases, their tables, and the questions you answer in them |
 | `cues.js` | gets those texts when they’re needed |
 | `account.js`, `firestore.rules` | signing in and saving to an account, and the rules that keep each person’s progress private |
-| `own.js` | the links that open a visitor’s own Claude |
+| `own.js` | opens a visitor’s own Claude, and brings the result of the interview back |
 | `drills.js` | plan, quick checks, structures, charts, guesstimates, maths |
 | `books.js` | the casebook list and its links |
 | `cases.js` | the index behind the case finder |
@@ -56,7 +56,7 @@ Then open http://127.0.0.1:8123.
 
 - **Add or fix a casebook link:** edit `SCHOOLS` in `books.js`. The comment at the top explains each field.
 - **Add a written case:** add a line for it to `mocks.js`, and its text to the `play-….js` file of its type. The comments at the top of both explain the fields. Work out every number twice: the check in the case compares the student’s number with yours.
-- **Link to the Claude version:** share the artifact first, then put its address into `claude` in `config.js`. Until then the public site doesn’t show the link.
+- **Change what your own Claude is asked to do:** the interview and the quiz are in `portablePrompt` in `app.js`. A link that opens Claude can only hold so much text, so keep the short version, which phones use, under 2,000 characters once it is turned into a link, and the long one under 7,000.
 - **Add a kind of case:** copy one of the entries in a `gen-…js` file. Give its source schools exactly as they are named in `books.js`, and write the logic in your own words.
 - **Move the site to another address:** change the two `og:` addresses in `index.html`.
 - **After any change to a script or to the styles:** change the text after `?v=` in `index.html`, for all files at once. Browsers keep old files for a while, and this makes them load the new ones.

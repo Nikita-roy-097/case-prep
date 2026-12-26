@@ -59,7 +59,7 @@ const quoteHtml = q => q ? `<blockquote>${esc(q.length > 220 ? q.slice(0, 220).t
 function msgHtml(m, i) {
   if (m.r === 'u') return `<div class="dm u"><span class="sr">You: </span>${quoteHtml(m.q)}${esc(m.t)}</div>`;
   if (m.r === 'a') return `<div class="dm a"><span class="sr">Claude: </span>${fmt(m.t)}</div>`;
-  if (m.r === 'n') return `<p class="at${Own.on ? ' sent' : ''}">${esc(m.t)}${last?.m === m && last.url ? ` <a href="${esc(last.url)}" target="_blank" rel="noopener">Open it again</a>` : ''}</p>`;
+  if (m.r === 'n') return `<p class="at${Own.on ? ' sent' : ''}">${esc(m.t)}${last?.m === m && last.url ? ` <a href="${esc(last.url)}" target="_blank" rel="noopener" data-act="own-again">Open it again</a>` : ''}</p>`;
   return `<div class="dm e" role="alert"><p>${esc(m.t)}</p>${i === cur.msgs.length - 1 ? '<button class="btn small" type="button" data-act="chat-retry">Try again</button>' : ''}</div>`;
 }
 const suggest = a => `<div class="sugg">${a.map(t => `<button type="button" data-act="chat-ask">${esc(t)}</button>`).join('')}</div>`;
@@ -74,7 +74,7 @@ function draw() {
   }
   const pc = pageContext(), msgs = cur?.msgs || [];
   if (!msgs.length) {
-    thread.innerHTML = `<p style="margin:0">${off() ? IN_CLAUDE ? esc(aiErrorText({ code: 'not_granted' })) : 'Your own Claude answers. Write your doubt and press “Ask Claude”: it opens in a new tab with your question and the notes from this page, ready to send. To ask about one line, select it on the page and choose “Ask about this”.' : 'Ask anything about the page you’re on. The whole conversation stays here while you move around the site. To ask about one line, select it on the page and choose “Ask about this”.'}</p>${off() && IN_CLAUDE ? '' : suggest(pc.ask)}`;
+    thread.innerHTML = `<p style="margin:0">${off() ? IN_CLAUDE ? esc(aiErrorText({ code: 'not_granted' })) : 'Your own Claude answers. Write your doubt and press “Ask Claude”: it opens ' + Own.where() + ' with your question and the notes from this page, ready to send. To ask about one line, select it on the page and choose “Ask about this”.' : 'Ask anything about the page you’re on. The whole conversation stays here while you move around the site. To ask about one line, select it on the page and choose “Ask about this”.'}</p>${off() && IN_CLAUDE ? '' : suggest(pc.ask)}`;
   } else {
     let page = null, h = '';
     msgs.forEach((m, i) => { if (m.r === 'u' && m.p && m.p !== page) { page = m.p; h += `<p class="at">${esc(page)}</p>`; } h += msgHtml(m, i); });
@@ -123,7 +123,7 @@ THE PAGE THEY HAVE OPEN: ${pc.title}
 ${pc.text || '(No notes for this page.)'}
 >>>`;
 const asSent = m => `${m.p ? `[on the page “${m.p}”] ` : ''}${m.q ? `About this line: “${m.q}”\n` : ''}${m.t}`;
-// On the public site the doubt goes to the student's own Claude. This has to happen in the press itself, or the browser won't open a tab.
+// On the public site the doubt goes to the student's own Claude. This has to happen in the press itself, or the browser won't open a window.
 async function send(t, copy) {
   t = String(t ?? text.value).trim(); if (!t || job) { if (!t) text.focus({ preventScroll: true }); return; }
   const pc = pageContext(), m = { r: 'u', t: t.slice(0, 3000), ...(quote ? { q: quote } : {}), ...(pc.text ? { p: pc.title } : {}) };

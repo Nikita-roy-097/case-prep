@@ -84,12 +84,16 @@ const S = {
   practice: { topic: 'profitability', mode: 'case', difficulty: '', industry: '', school: '', style: '', speed: 'default' },
   run: null, busy: false, ctl: null, clockTimer: null
 };
-const Own = window.CK_OWN({ $, esc, IN_CLAUDE, copyText });   // the visitor's own Claude, for the site outside Claude (own.js)
 const AI = { fn: null, state: 'unknown' };
 AI.ready = new Promise(r => { AI.readyResolve = r; });
 const DICT = { d: null, listening: false, base: '', box: null, of: '', t0: 0, t1: 0, sec: 0, said: '' };
 const Store = { db: null, uid: null, col: null, prefsDoc: null, notesCol: null, sync: 'off', pushed: false, sessions: [], learned: new Set(), notes: {}, loaded: false, readyResolve: null };
 Store.ready = new Promise(r => { Store.readyResolve = r; });
+// The visitor's own Claude, for the site outside Claude (own.js).
+const Own = window.CK_OWN({
+  $, esc, LS, Store, SKILLS, TOPIC, IN_CLAUDE, copyText, newId, dayKey, fmt1, topicWord, openDlg, closeDlg, scorePart, saveSession, updateSession, route,
+  scoreOf: s => scoreOf(s), fmt: t => Chat.fmt(t), signedIn: () => !!Account.me, canSignIn: () => Account.on
+});
 
 /* ------------------------------ lessons index ------------------------------ */
 const MODS = window.LEARN || [];
@@ -287,7 +291,7 @@ addEventListener('storage', e => {
 function onDataChanged() {
   const v = S.view;
   if (v === 'progress') renderProgress();
-  if (v === 'practice') { if (S.run) renderOver(); else { renderReco(); renderResume(); } }
+  if (v === 'practice') { if (S.run) renderOver(); else { renderReco(); renderResume(); Own.news(); } }
   if (v === 'overview') renderOverview();
   if (v === 'learn') { renderLearnNav(); renderLessonMeta(); }
   if (v === 'recap') renderRecap();
@@ -306,7 +310,8 @@ async function initAI() {
 const AI_OFF = new Set(['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed']);
 function aiErrorText(e) {
   const c = e?.code;
-  if (AI_OFF.has(c)) return 'Claude isn’t available on this page. Open it while signed in to Claude, and allow it when it asks.';
+  if (AI_OFF.has(c)) return IN_CLAUDE ? 'Claude isn’t available here right now. If this page is yours, sign in to Claude and allow it when it asks.'
+    : 'This page has no Claude of its own. This only works in the Claude version, where you did the interview.';
   if (c === 'rate_limited') return e?.reason === 'usage_limit' ? 'You’ve reached your Claude usage limit for now. Try again later.' : 'Too many requests at once. Wait a moment, then try again.';
   if (c === 'session_expired') return 'Your Claude session has expired. Sign in again, then try once more.';
   if (c === 'refused') return 'Claude didn’t answer that one. Try putting it another way.';
@@ -518,6 +523,8 @@ let booted = false;
 const DRILL_FOR = { flow: 'structures', mece: 'structures', 'm-charts': 'exhibits', 'm-mental': 'maths', 'm-growth': 'maths', 'm-drills': 'maths', pnl: 'maths', invest: 'maths', metrics: 'maths', 'g-method': 'guesstimates', 'g-approach': 'guesstimates', 'g-patterns': 'guesstimates', 'g-checks': 'guesstimates', 'g-data': 'guesstimates' };
 const DRILL_ROW = { structures: ['Pick the best structure', 'Eight short rounds, each with the reasons'], exhibits: ['Read a chart', 'Eight charts: say what matters, then do the sum'], maths: ['Maths sprint', 'Ten questions against the clock'], guesstimates: ['Guesstimates', '15 to work out yourself, then compare with ours'] };
 function route() {
+  // A result that comes back from the visitor's own Claude. The page says that it's loading, and own.js saves the result and moves on to its scorecard.
+  if (Own.on && /^#result(?:\?|%3f)/i.test(location.hash)) { showView('progress'); Own.land(); return; }
   let h = ''; try { h = decodeURIComponent(location.hash.slice(1)); } catch { /* a broken link opens the home page */ }
   const i = h.indexOf('-'), kind = i > 0 ? h.slice(0, i) : '', id = i > 0 ? h.slice(i + 1) : '';
   if (kind === 'lesson' && LESSON[id]) return showView('learn', id);
@@ -893,7 +900,7 @@ function renderPickers() {
 function renderAIBanner() {
   const b = $('#ai-banner'), show = AI.state === 'off' && IN_CLAUDE;
   b.classList.toggle('hide', !show);
-  if (show) b.innerHTML = '<span>Claude isn’t available here right now, so the built-in interviewer runs your case. Did somebody share this page with you? Then make your own copy, and Claude works in it: choose <b>Duplicate</b>, which may be in the menu next to the page’s name. If the page is yours, sign in and allow it to use Claude when it asks.</span>';
+  if (show) b.innerHTML = '<span>Claude isn’t available here right now, so the built-in interviewer runs your case. If this page is yours, sign in to Claude and allow it when it asks.</span>';
   if (S.view === 'practice' && !S.run) { renderModeSeg(); renderReco(); }
   if (S.view === 'progress') renderProgress();   // the coach's note button needs Claude
   if (S.view === 'score') renderScore();         // and so does scoring it again
@@ -939,27 +946,36 @@ async function aiReady() {
   if (AI.state === 'unknown') await AI.ready;
   if (AI.state !== 'off') return true;
   openDlg(IN_CLAUDE
-    ? `<h2>This needs Claude</h2><p>Open this page while signed in to Claude, and allow it to use Claude when it asks. Live interviews, written cases and drills work without it.</p><div class="row"><a class="btn primary" href="#interview" data-act="close-dlg">Set up an interview</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`
-    : `<h2>This one needs Claude</h2><p>The interviewer built into this page can only run the cases it wrote itself. Start a new one, or use your own Claude: it opens in a new tab with everything written.</p><div class="row"><a class="btn primary" href="#interview" data-act="close-dlg">Set up an interview</a><a class="btn" href="#own-claude" data-act="close-dlg">Use my own Claude</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`);
+    ? `<h2>This needs Claude</h2><p>Claude isn’t available here right now. If this page is yours, sign in to Claude and allow it when it asks.</p><p>Live interviews, written cases and drills work without it.</p><div class="row"><a class="btn primary" href="#interview" data-act="close-dlg">Set up an interview</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`
+    : `<h2>This one needs Claude</h2><p>The interviewer built into this page can only run the cases it wrote itself. Start a new one, or use your own Claude. It opens with everything written already.</p><div class="row"><a class="btn primary" href="#interview" data-act="close-dlg">Set up an interview</a><a class="btn" href="#own-claude" data-act="close-dlg">Use my own Claude</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`);
   return false;
 }
 const goRoom = () => { if (location.hash !== '#interview') location.hash = '#interview'; else renderPractice(); };
-// For the site without Claude: one prompt that makes the visitor's own Claude, or any AI chat, run the whole interview, ending included.
-// short is the same in fewer words, for a link on a phone.
+// For the site without Claude: one prompt that makes the visitor's own Claude, or any AI chat, run the whole interview, ending included. It ends
+// with a link that brings the result back here (own.js). short is the same in fewer words, for a link on a phone.
 function portablePrompt() {
   const p = S.practice, drill = p.mode === 'drill';
-  if (drill) return { full: `You are a sharp but friendly case-interview coach. Quiz me on: ${TOPIC[p.topic]?.name || 'all case types'}. I am an MBA student preparing for consulting interviews.
-Ask exactly 6 questions, one at a time, and wait for my answer each time. Mix definitions, clarifying questions, mini-structures, quick maths, a small data table and a short recommendation. After each answer, say whether it was right, partly right or wrong, and the key point I missed, in one or two sentences. Before you call a sum wrong, redo it my way: another right route and sensible rounding both count. If I tell you that you marked me wrongly, redo it from scratch, and if I was right, say so and correct the mark. After question 6, write "End of quiz" and ask if I want my result. Only when I say yes, give me a score out of 6, what went well, and what to revise.` };
+  if (drill) {
+    const back = Own.ticket(p.topic, '', ['right', 'well', 'fix']);
+    return { id: back.id, quiz: 1, full: `You are a sharp but friendly case-interview coach. Quiz me on: ${TOPIC[p.topic]?.name || 'all case types'}. I am an MBA student preparing for consulting interviews.
+Ask exactly 6 questions, one at a time, and wait for my answer each time. Mix definitions, clarifying questions, mini-structures, quick maths, a small data table and a short recommendation. After each answer, say whether it was right, partly right or wrong, and the key point I missed, in one or two sentences. Before you call a sum wrong, redo it my way: another right route and sensible rounding both count. If I tell you that you marked me wrongly, redo it from scratch, and if I was right, say so and correct the mark. After question 6, write "End of quiz" and ask if I want my result. Only when I say yes, give me a score out of 6, what went well, and what to revise.
+Right under the result, give me a link that saves it on CaseKraft, the site I practise on. Make it a normal link called "Save my result on CaseKraft", not in a code block. Copy this address exactly, and put the result in place of each _:
+${back.url}
+right: my score out of 6. well and fix: two or three short points each, with ; between them. Write + for every space, and use only letters, digits and + ; , . in there.` };
+  }
   // The kinds that come up in the casebooks go in as a list, so that reading the prompt doesn't give your case away.
-  const o = genOptions(), guess = o.kind === 'guess', kinds = GEN.P.filter(x => x.topic === o.topic && (!p.school || booksOf(x).includes(p.school)));
+  const o = genOptions(), guess = o.kind === 'guess', all = GEN.P.filter(x => x.topic === o.topic && (!p.school || booksOf(x).includes(p.school)));
+  const back = Own.ticket(o.topic, o.difficulty, ['marks', 'overall', 'title', 'well', 'fix', 'missed']), brief = Own.ticket(o.topic, o.difficulty, ['marks', 'overall', 'title', 'well', 'fix']);
   const short = `Be a consulting interviewer and run a live mock ${guess ? 'guesstimate' : 'case'} interview with me, an MBA student.
 ${TOPIC[o.topic].name}, ${String(o.difficulty).toLowerCase()}${o.industry ? ', ' + o.industry : ''}. Setting: ${o.place || 'India, in Rs, lakh and crore'}.
 Make up the client, the data and the answer first, and keep them to yourself. All numbers must fit together.
 - Start with the prompt: two or three sentences, nothing else.
 - Answer only what I ask, under 80 words, one question at a time. When I ask for data, show a small table. Hints only if I ask.
 - Before you question a sum, redo it my way. Another right route counts. If I push back and I'm right, say so and move on.
-- No feedback until the end. After my ${guess ? 'estimate and a check' : 'recommendation'}, write "End of interview" and ask if I want my scorecard: 1 to 5 for structure, analysis, maths, insight, synthesis and communication, what to fix, and the model answer.`;
-  return { short, full: `You are an experienced consulting interviewer at a top strategy firm. Run a live mock ${guess ? 'guesstimate' : 'case'} interview with me. I am an MBA student preparing for placements.
+- No feedback until the end. After my ${guess ? 'estimate and a check' : 'recommendation'}, write "End of interview" and ask if I want my scorecard: 1 to 5 for clarifying, structuring, analysis, maths, insight, synthesis and communication, a total out of 10, what to fix, and the model answer.
+- Right under it, a normal link called "Save my scorecard on CaseKraft", my practice site. Copy this address and fill in each _ (marks: the seven scores with commas; well, fix: short points with ; between them; + for every space):
+${brief.url}`;
+  const full = kinds => `You are an experienced consulting interviewer at a top strategy firm. Run a live mock ${guess ? 'guesstimate' : 'case'} interview with me. I am an MBA student preparing for placements.
 
 THE ${guess ? 'GUESSTIMATE' : 'CASE'}
 - Type: ${TOPIC[o.topic].name}. Level: ${o.difficulty}.
@@ -978,9 +994,18 @@ HOW TO RUN IT
 7. Give a hint only if I ask, or if I am stuck for two turns.
 8. One question at a time, under 80 words, like a real person. No coaching during the interview.
 9. Once I have given my ${guess ? 'estimate and a sanity check' : 'recommendation'}, ask if I want to add anything. Then write "End of interview" and ask whether I want to see my scorecard. Do not score me before I say yes.
-10. The scorecard: 1 to 5 for clarifying, structuring, analysis, maths, insight, synthesis and communication, an overall score out of 10, what went well, what to fix, what I missed, and the model solution. Be honest: 3 is adequate. Check every sum again before you comment on it, and say where you were wrong yourself. Then offer a recap: each question, my answer and a one-line comment.
+10. The scorecard: 1 to 5 for clarifying, structuring, analysis, maths, insight, synthesis and communication, an overall score out of 10, what went well, what to fix, what I missed, and the model solution. Be honest: 3 is adequate. Check every sum again before you comment on it, and say where you were wrong yourself.
+11. Right under the scorecard, give me a link that saves it on CaseKraft, the site I practise on. Make it a normal link called "Save my scorecard on CaseKraft", not in a code block. Copy this address exactly, and put the result in place of each _:
+${back.url}
+  * marks: the seven scores in the order of rule 10, with commas. 0 for one you could not judge.
+  * title: the case in up to six words. well, fix, missed: two or three short points each, with ; between them.
+  * Write + for every space, and use only letters, digits and + ; , . in there. If you change a mark later, give me the new link.
+12. Then offer a recap: each question, my answer and a one-line comment.
 
-Start now with the prompt.` };
+Start now with the prompt.`;
+  // Too long for a link: fewer kinds to pick from, other ones each time.
+  const list = shuffled(all, back.id).map(([x]) => x); while (list.length > 2 && Own.size(full(list)) > Own.ROOM) list.pop();
+  return { id: back.id, short, full: full(list) };
 }
 Own.asks.interview = portablePrompt;
 async function copyText(t, okEl) {
@@ -1049,6 +1074,7 @@ async function redoCase(id) {
   S.run = run; goRoom(); beginRun(run, brief, own);
 }
 async function startDrill(topic) {
+  if (Own.on && AI.state === 'off') { Object.assign(S.practice, { topic, mode: 'drill' }); if (location.hash === '#own-claude') route(); else location.hash = '#own-claude'; return; }   // here a quiz runs in your own Claude
   if (!(await aiReady())) return;
   if (!(await leaveRunOk())) return;
   stopRun(); clearSavedRun();
@@ -1667,7 +1693,8 @@ function kindHtml(s) {
   <button class="btn" type="button" data-act="more-kind" data-k="${esc(k.id)}" data-diff="${esc(s.difficulty)}">Another case of this kind</button></section>`;
 }
 const whenLabel = s => dayLabel(s.date) + ', ' + new Date(s.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-const modeWord = s => s.mode === 'drill' ? 'drill' : s.mode === 'buddy' ? 'with a friend' : s.mode === 'play' ? 'played case' : 'live interview';
+const modeWord = s => (s.mode === 'drill' ? 'drill' : s.mode === 'buddy' ? 'with a friend' : s.mode === 'play' ? 'played case' : 'live interview') + (s.caseSrc === Own.BY ? ' in your own Claude' : '');
+const metaOf = s => [TOPIC[s.topic]?.name, modeWord(s), s.difficulty, whenLabel(s), s.durationSec ? durLabel(s.durationSec) : '', s.hints ? plural(s.hints, 'hint') : ''].filter(Boolean).join(' · ');
 const slidersHtml = () => `<div class="sliders" id="self-sliders">${SKILLS.map(k => `<label><span>${esc(k.name)}</span><input type="range" min="1" max="5" step="1" value="3" data-k="${k.id}" aria-label="${esc(k.name)}, 1 to 5"><b>3</b></label>`).join('')}</div>
   <label class="f" style="max-width:620px;margin-bottom:16px">Notes for next time<textarea id="self-notes" rows="3"></textarea></label>`;
 // The scorecard page of one session: waiting, not scored, scoring yourself, or the full result. Every state has a Recap button.
@@ -1678,14 +1705,14 @@ function renderScore() {
   const s = Store.sessions.find(x => x.id === S.score);
   if (!s) { box.innerHTML = crumb + '<h1>Session not found</h1><p>It may have been deleted, or saved in another browser.</p><a class="btn primary" href="#progress">See your progress</a>'; return; }
   if (S.selfFor === s.id && $('#self-sliders')) return;   // don’t wipe a half-filled form
-  const job = S.scoring[s.id], meta = [TOPIC[s.topic]?.name, modeWord(s), s.difficulty, whenLabel(s), durLabel(s.durationSec || 0), s.hints ? plural(s.hints, 'hint') : ''].filter(Boolean).join(' · ');
+  const job = S.scoring[s.id];
   const recap = s.transcript?.length ? `<a class="btn ${s.unscored ? '' : 'primary'}" href="#recap-${esc(s.id)}">Recap: every question and your answer</a>` : '';
   let body;
   if (S.selfFor === s.id) body = `<h2>Score it yourself</h2><p>1 means it wasn’t there, 3 is good enough, 5 is excellent.</p>${slidersHtml()}<div class="row"><button class="btn primary" type="button" data-act="save-self">Save my scores</button><button class="btn ghost" type="button" data-act="self-cancel">Cancel</button></div>`;
   else if (s.unscored && job?.busy) body = `<div class="wait" role="status"><h2><span class="spin"></span>Writing your scorecard</h2><p>Claude is redoing your sums and comparing your answers with the model solution, then reads the scorecard once more. This usually takes a minute or two, and the result appears here by itself.</p></div><div class="row">${recap}</div>`;
   else if (s.unscored) body = `<div class="wait"><h2>No scorecard yet</h2><p>${job?.err ? esc(job.err) : 'This interview was saved before it was scored. Nothing is lost.'}</p></div><div class="row"><button class="btn primary" type="button" data-act="score-now" data-id="${esc(s.id)}">Score it now</button><button class="btn" type="button" data-act="self-score" data-id="${esc(s.id)}">Score it myself</button>${recap}</div>`;
-  else body = resultBody(s, skillBaseline(s.startedAt, s.id)) + `<div class="row" style="margin-top:26px">${recap}${s.brief ? `<button class="btn" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : ''}${againBtn(s)}</div>${rescoreHtml(s, job)}${heardHtml(s)}${spokeHtml(s)}${secondHtml(s)}${kindHtml(s)}`;
-  box.innerHTML = `${crumb}<h1>${esc(s.caseTitle)}</h1><p class="muted">${esc(meta)}</p>${Versus.line(s.id)}${body}<p class="credit"><button class="link" type="button" data-act="del-session" data-id="${esc(s.id)}">Delete this session</button></p>`;
+  else body = resultBody(s, skillBaseline(s.startedAt, s.id)) + `<div class="row" style="margin-top:26px">${recap}${s.brief ? `<button class="btn" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : ''}${againBtn(s)}</div>${rescoreHtml(s, job)}${Own.saidHtml(s)}${heardHtml(s)}${spokeHtml(s)}${secondHtml(s)}${kindHtml(s)}`;
+  box.innerHTML = `${crumb}<h1>${esc(s.caseTitle)}</h1><p class="muted">${esc(metaOf(s))}</p>${Own.note(s.id)}${Versus.line(s.id)}${body}<p class="credit"><button class="link" type="button" data-act="del-session" data-id="${esc(s.id)}">Delete this session</button></p>`;
 }
 // A live interview can be scored again if a mark looks unfair. The old score stays until the new one is ready.
 const rescoreHtml = (s, job) => s.mode !== 'case' || s.sim || !s.brief || !s.transcript?.length || AI.state !== 'ready' ? ''
@@ -1694,7 +1721,7 @@ const rescoreHtml = (s, job) => s.mode !== 'case' || s.sim || !s.brief || !s.tra
 const nextBtn = s => { const m = MOCK[s.caseId], x = m && nextCase(m, s.overall); return `${x ? `<a class="btn" href="#play-${esc(x.id)}">Next: ${esc(x.title)}</a>` : ''}<a class="btn ghost" href="#practice${m ? '-' + m.topic : ''}">${m ? `All ${topicWord(m.topic)}${m.topic === 'guesstimate' ? 's' : ' cases'}` : 'Another case'}</a>`; };
 const againBtn = s => s.mode === 'play' ? `<a class="btn ghost" href="#play-${esc(s.caseId)}" data-act="play-again" data-id="${esc(s.caseId)}">Play it again</a>${nextBtn(s)}`
   : s.caseId === 'maths' ? '<a class="btn ghost" href="#maths">Another sprint</a>'
-  : s.mode === 'drill' ? `<button class="btn ghost" type="button" data-act="drill-again" data-topic="${esc(s.topic)}">Another quiz</button>` : '<button class="btn ghost" type="button" data-act="back-setup">Another interview</button>';
+  : s.mode === 'drill' ? `<button class="btn ghost" type="button" data-act="drill-again" data-topic="${esc(s.topic)}">Another quiz</button>` : Own.on && s.caseSrc === Own.BY ? '<a class="btn ghost" href="#own-claude">Another interview</a>' : '<button class="btn ghost" type="button" data-act="back-setup">Another interview</button>';
 
 /* ------------------------------ buddy / self-score ------------------------------ */
 function showBuddy(run) {
@@ -1867,8 +1894,7 @@ function renderRecap() {
   const job = S.notesJob?.id === s.id ? S.notesJob : null, scoring = S.scoring[s.id]?.busy;
   const bar = s.unscored ? `<div class="banner" role="status"><span>${scoring ? 'Your scorecard is being written. The coach’s comments will appear under your answers when it’s ready.' : 'This interview has no scorecard yet, so there are no coach’s comments.'}</span><a class="btn small primary" href="#score-${esc(s.id)}">See my scorecard</a></div>`
     : !drill && b && n && !noteAt.size ? `<div class="banner" id="notes-bar">${job?.busy ? '<span>Writing a comment on each of your answers. This usually takes 10 to 40 seconds.</span>' : `<span>${job?.err ? esc(job.err) : 'Get a short coach’s comment under each answer.'}</span><button class="btn small primary" type="button" data-act="add-notes" data-id="${esc(s.id)}">${job?.err ? 'Try again' : 'Add comments'}</button>`}</div>` : '';
-  const meta = [TOPIC[s.topic]?.name, modeWord(s), s.difficulty, whenLabel(s), durLabel(s.durationSec || 0), s.hints ? plural(s.hints, 'hint') : ''].filter(Boolean).join(' · ');
-  box.innerHTML = `${back}<h1>Recap: ${esc(s.caseTitle)}</h1><p class="muted">${esc(meta)}</p>
+  box.innerHTML = `${back}<h1>Recap: ${esc(s.caseTitle)}</h1><p class="muted">${esc(metaOf(s))}</p>
   ${s.unscored ? '' : `<div class="rmeta"><span class="rscore">${scoreOf(s)}<small> out of 10</small></span>${s.verdict ? `<b>${esc(s.verdict)}</b>` : ''}</div>${s.summary ? `<p class="rsum">${esc(s.summary)}</p>` : ''}`}
   ${b?.prompt && !play ? `<div class="mprompt"><b>${b.kind === 'guess' ? 'The question' : 'The case'}</b>${esc(b.prompt)}</div>` : ''}
   <h2 style="margin-top:26px">${drill ? 'Question by question' : 'The interview'}</h2>${bar}
@@ -1922,7 +1948,7 @@ function pageContext() {
   const sid = v === 'score' ? S.score : v === 'recap' ? S.recap : v === 'practice' && S.run?.status === 'ended' ? S.run.id : '';
   const s = sid && Store.sessions.find(x => x.id === sid);
   const nth = new Map(answerIdx(s?.transcript || []).map((i, k) => [i, `Answer ${k + 1}: `]));
-  if (s) return { title: (v === 'recap' ? 'Recap: ' : 'Scorecard: ') + s.caseTitle, text: `The student’s own finished session “${s.caseTitle}” (${modeWord(s)}, ${s.unscored ? 'not scored yet' : scoreOf(s) + ' out of 10'}).\n${s.scores ? 'Skills out of 5: ' + SKILLS.map(k => k.name + ' ' + (s.scores[k.id] == null ? 'n/a' : fmt1(s.scores[k.id]))).join(', ') + '\n' : ''}${s.improvements?.length ? 'To fix: ' + s.improvements.join(' | ') + '\n' : ''}${s.missed?.length ? 'Missed: ' + s.missed.join(' | ') + '\n' : ''}${s.slips?.length ? 'Where the interviewer was wrong and the student was right: ' + s.slips.map(x => (nth.get(x.i) || '') + x.note).join(' | ') + '\n' : ''}${s.brief ? 'NOTES AND MODEL SOLUTION:\n' + cut(briefText(s.brief), 6000) + '\n' : ''}TRANSCRIPT (I is the interviewer, C1, C2 and so on are the student’s answers):\n${cut(numberedTranscript(s.transcript || []), 40000)}${s.answerNotes?.length ? '\n' + (s.noteLabel || 'Coach’s comment').toUpperCase() + 'S:\n' + cut(s.answerNotes.map(x => '- ' + (nth.get(x.i) || '') + x.note).join('\n'), 9000) : ''}`, ask: ['What should I fix first?', 'Show me a better opening for this case', 'Give me one exercise for my weakest skill'] };
+  if (s) return { title: (v === 'recap' ? 'Recap: ' : 'Scorecard: ') + s.caseTitle, text: `The student’s own finished session “${s.caseTitle}” (${modeWord(s)}, ${s.unscored ? 'not scored yet' : scoreOf(s) + ' out of 10'}).\n${s.scores ? 'Skills out of 5: ' + SKILLS.map(k => k.name + ' ' + (s.scores[k.id] == null ? 'n/a' : fmt1(s.scores[k.id]))).join(', ') + '\n' : ''}${s.improvements?.length ? 'To fix: ' + s.improvements.join(' | ') + '\n' : ''}${s.missed?.length ? 'Missed: ' + s.missed.join(' | ') + '\n' : ''}${s.slips?.length ? 'Where the interviewer was wrong and the student was right: ' + s.slips.map(x => (nth.get(x.i) || '') + x.note).join(' | ') + '\n' : ''}${s.brief ? 'NOTES AND MODEL SOLUTION:\n' + cut(briefText(s.brief), 6000) + '\n' : ''}${s.said ? 'WHAT THE INTERVIEWER WROTE AT THE END:\n' + cut(s.said, 6000) + '\n' : ''}TRANSCRIPT (I is the interviewer, C1, C2 and so on are the student’s answers):\n${cut(numberedTranscript(s.transcript || []), 40000)}${s.answerNotes?.length ? '\n' + (s.noteLabel || 'Coach’s comment').toUpperCase() + 'S:\n' + cut(s.answerNotes.map(x => '- ' + (nth.get(x.i) || '') + x.note).join('\n'), 9000) : ''}`, ask: ['What should I fix first?', 'Show me a better opening for this case', 'Give me one exercise for my weakest skill'] };
   return Views.context(v) || { title: 'CaseKraft', text: '', ask: ['I have two weeks. Where do I start?', 'What does MECE mean? Give me an example', 'How are McKinsey interviews different?'] };
 }
 const exhibitText = x => `${x.title}\n${[x.head, ...x.rows].map(r => r.join(' | ')).join('\n')}${x.note ? '\n' + x.note : ''}`;
@@ -1951,7 +1977,7 @@ const cleanSession = x => {
     scores, overall: typeof x.overall === 'number' ? clamp(x.overall, 0, 10) : null, verdict: str(x.verdict, 30), summary: str(x.summary, 600), strengths: list(x.strengths, 4, 600), improvements: list(x.improvements, 4, 600), missed: list(x.missed, 5, 600), modelApproach: str(x.modelApproach, 1500), nextDrill: str(x.nextDrill, 400),
     drill: x.drill ? { correct: Number(x.drill.correct) || 0, total: Number(x.drill.total) || 0 } : null, brief: made ? GEN.brief(made, str(x.brief.difficulty, 20), str(x.brief.style, 20)) : x.brief && typeof x.brief === 'object' ? { ...normBrief({ ...x.brief, answer_logic: x.brief.answerLogic }, { topic: TOPIC[x.brief.topic] ? x.brief.topic : 'mixed', kind: x.brief.kind === 'guess' ? 'guess' : 'case', difficulty: str(x.brief.difficulty, 20), style: str(x.brief.style, 20), industry: str(x.brief.industry, 60), pat: patOf(x.brief) }) } : null,
     ...(sim ? { sim } : {}), ...(x.strong && typeof x.strong === 'object' ? { strong: Object.fromEntries(Object.entries(x.strong).filter(([i, t]) => /^\d{1,3}$/.test(i) && typeof t === 'string').slice(0, 80).map(([i, t]) => [i, t.slice(0, 1500)])) } : {}), ...(x.spoke && ['n', 'sec', 'words', 'fill', 'long'].every(k => Number.isFinite(x.spoke[k])) ? { spoke: Object.fromEntries(['n', 'sec', 'words', 'fill', 'long'].map(k => [k, clamp(x.spoke[k], 0, 1e5)])) } : {}),
-    scratch: str(x.scratch, 4000), transcript: Array.isArray(x.transcript) ? x.transcript.slice(sim ? -200 : -80).map(m => ({ r: m?.r === 'i' ? 'i' : 'c', t: str(m?.t, 2500), ...(m?.ex && cleanTable(m.ex) ? { ex: cleanTable(m.ex) } : {}), ...(typeof m?.x === 'string' ? { x: m.x.slice(0, 10) } : {}), ...(m?.ok === 0 || m?.ok === 1 ? { ok: m.ok } : {}), ...(m?.bad ? { bad: 1 } : {}), ...(m?.free ? { free: 1 } : {}) })) : [],
+    scratch: str(x.scratch, 4000), ...(x.said ? { said: str(x.said, 6000) } : {}), transcript: Array.isArray(x.transcript) ? x.transcript.slice(sim ? -200 : -80).map(m => ({ r: m?.r === 'i' ? 'i' : 'c', t: str(m?.t, 2500), ...(m?.ex && cleanTable(m.ex) ? { ex: cleanTable(m.ex) } : {}), ...(typeof m?.x === 'string' ? { x: m.x.slice(0, 10) } : {}), ...(m?.ok === 0 || m?.ok === 1 ? { ok: m.ok } : {}), ...(m?.bad ? { bad: 1 } : {}), ...(m?.free ? { free: 1 } : {}) })) : [],
     slips: Array.isArray(x.slips) ? x.slips.slice(0, 12).map(a => ({ i: Number(a?.i) || 0, note: str(a?.note, 600) })).filter(a => a.note) : [],
     answerNotes: Array.isArray(x.answerNotes) ? x.answerNotes.slice(0, 80).map(a => ({ i: Number(a?.i) || 0, note: str(a?.note, 1500) })).filter(a => a.note) : [], ...(x.noteLabel ? { noteLabel: str(x.noteLabel, 40) } : {}), ...(x.unscored ? { unscored: true } : {})
   };
@@ -1975,7 +2001,8 @@ function openPaste() {
   $('#paste-area').focus();
 }
 function pasteData() {
-  let d; try { d = JSON.parse($('#paste-area').value); } catch { d = null; }
+  const text = $('#paste-area').value; let d; try { d = JSON.parse(text); } catch { d = null; }
+  if (!d && Own.on && Own.take(text)) return;   // a scorecard from the visitor's own Claude
   const list = (Array.isArray(d?.sessions) ? d.sessions : []).map(x => { try { return cleanSession(x); } catch { return null; } }).filter(Boolean), have = new Set(Store.sessions.map(s => s.id)), add = list.filter(s => !have.has(s.id));
   const learned = (Array.isArray(d?.learned) ? d.learned : []).filter(id => LESSON[id]);
   const ticks = pasteTicks(d), chats = (Array.isArray(d?.chats) ? d.chats : []).slice(-60).map(cleanChat).filter(Boolean);

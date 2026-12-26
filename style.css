@@ -588,7 +588,7 @@ button.pickt:hover{border-color:var(--ink)}
 .in-claude .askbtn{bottom:54px}
 .running .askbtn,.asking .askbtn{display:none}
 .selask{position:absolute;z-index:45;border:0;border-radius:99px;background:var(--btn);color:#fff;min-height:44px;padding:0 17px;font-weight:650;box-shadow:0 3px 0 var(--shade)}
-.askp{position:fixed;z-index:46;right:0;top:0;bottom:0;width:min(420px,100vw);background:var(--bg);border-left:1.5px solid var(--ink);display:flex;flex-direction:column}
+.askp{position:fixed;z-index:46;right:0;top:0;bottom:0;width:min(420px,100%);background:var(--bg);border-left:1.5px solid var(--ink);display:flex;flex-direction:column}
 .askp header{display:flex;gap:4px;align-items:center;padding:8px 8px 8px 18px;border-bottom:1.5px solid var(--ink);background:var(--kraft);color:var(--kraftink);min-height:60px}
 .askp header h2{font-size:22px;margin:0;flex:1;white-space:nowrap}
 .askp header button{border:0;background:none;color:inherit;min-height:44px;min-width:44px;font-weight:650;font-size:15px;padding:0 9px;border-radius:4px}
@@ -621,7 +621,7 @@ button.pickt:hover{border-color:var(--ink)}
 @media(min-width:1240px){.askp{width:400px}.asking main,.asking .foot{margin-right:400px}.asking claude-header{margin-right:400px;padding-inline:calc(max(0px,(100% - 1672px)/2) + max(16px,3vw))}.asking .hero .wrap{grid-template-columns:minmax(0,1fr)}}
 /* the lesson keeps its width, and you keep your place, while the chat is open */
 @media(min-width:1240px) and (max-width:1599px){.asking .learn{grid-template-columns:minmax(0,1fr)}.asking .side{display:none}.asking .pill span{display:none}.asking claude-header{gap:0 10px}.asking .tabs a{padding-inline:8px}}
-@media(max-width:640px){.askp{width:100vw;border-left:0}.askp header{padding:6px 4px 6px 16px;gap:0}.askp header h2{font-size:20px}.askp header button{padding:0 8px}.askbtn{right:12px;bottom:12px;min-height:48px;padding:0 16px 0 13px}}
+@media(max-width:640px){.askp{width:100%;border-left:0}.askp header{padding:6px 4px 6px 16px;gap:0}.askp header h2{font-size:20px}.askp header button{padding:0 8px}.askbtn{right:12px;bottom:12px;min-height:48px;padding:0 16px 0 13px}}
 .nar{display:none}
 @media(max-width:640px){.askbtn .wide,.ivbar .wide,.cue .wide,.tbtns .wide{display:none}.ivbar .nar{display:inline}}
 
@@ -897,7 +897,10 @@ button.pickt:hover{border-color:var(--ink)}
 /* ---- your own Claude (own.js) */
 .in-claude .pub{display:none}
 .ownbox{margin-top:34px;border-top:1.5px solid var(--ink);padding-top:24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:26px 56px}
-.ownbox>div{max-width:46em}.ownbox h2{margin:0 0 8px}.ownbox h2:focus{outline:none}.ownbox .row{margin:14px 0}.ownbox ol{margin:0 0 4px;padding-left:1.3em}.ownbox li{margin:0 0 5px}
+.ownbox>div{max-width:46em}.ownbox h2{margin:0 0 8px}.ownbox h2:focus{outline:none}.ownbox .row{margin:14px 0}
+.landed{margin:-4px 0 14px;max-width:46em}
+.got{list-style:none;margin:0 0 14px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 22px}.got li{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:4px 0}
+.said{margin:34px 0 0}.said h2{margin:0 0 10px}.said .dm{max-width:50em;padding:16px 20px;border-radius:4px;background:var(--panel)}
 .second{margin:34px 0 0;max-width:46em}.second h2{margin:0 0 8px}.ownp [data-own-say]:empty{display:none}.second [data-own-say],.ownp .btn+[data-own-say]{margin:12px 0 0}
 .thread .at.sent{text-align:left;background:var(--panel);border-radius:4px;padding:10px 12px;font-size:14.5px;line-height:1.45}
 
