@@ -900,3 +900,6 @@ button.pickt:hover{border-color:var(--ink)}
 .ownbox>div{max-width:46em}.ownbox h2{margin:0 0 8px}.ownbox h2:focus{outline:none}.ownbox .row{margin:14px 0}.ownbox ol{margin:0 0 4px;padding-left:1.3em}.ownbox li{margin:0 0 5px}
 .second{margin:34px 0 0;max-width:46em}.second h2{margin:0 0 8px}.ownp [data-own-say]:empty{display:none}.second [data-own-say],.ownp .btn+[data-own-say]{margin:12px 0 0}
 .thread .at.sent{text-align:left;background:var(--panel);border-radius:4px;padding:10px 12px;font-size:14.5px;line-height:1.45}
+
+/* narrower than any phone: a small pane next to something else */
+@media(max-width:319px){.tabs a{padding:0 2px;font-size:13px}.topics{grid-template-columns:minmax(0,1fr)}.topics button{min-height:0;padding:11px 14px}table.t{font-size:13.5px}table.t th,table.t td{padding-right:8px}.ivbar{padding-inline:12px}.ivbar .btn{padding-inline:9px}.askbtn{padding:0 12px}.askbtn span{display:none}.crow .acts{gap:0 16px}}
