@@ -28,11 +28,17 @@ const avg = a => { const v = a.filter(x => typeof x === 'number' && isFinite(x))
 const fmt1 = v => v == null ? '–' : (Math.round(v * 10) / 10).toFixed(1);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // Browser storage, with a copy in memory for browsers that block it or run out of room.
-const MEM = {};
+// Whoever is signed in (account.js) has a drawer of their own: the names of their things end in @ and the account's id. Settings that belong to
+// the device, such as the voice, are shared.
+const IN_CLAUDE = !!window.claude?.use;
+const MINE = ['cpd.sessions', 'cpd.learned', 'cpd.notes', 'cpd.deleted', 'cpd.run', 'cpd.lesson', 'ck.plan', 'ck.done', 'ck.quiz', 'ck.play', 'ck.chats', 'ck.chatgone', 'ck.out', 'ck.since'];
+const ME = (() => { if (IN_CLAUDE || !window.CK_CONFIG?.firebase) return null; try { const m = JSON.parse(localStorage.getItem('ck.me')); return typeof m?.id === 'string' ? { name: '', mail: '', ...m } : null; } catch { return null; } })();
+const keyOf = k => ME && MINE.includes(k) ? k + '@' + ME.id : k;
+const MEM = {}; let shut = false;
 const LS = {
-  get(k, d) { let v = null; try { v = localStorage.getItem(k); } catch { /* blocked */ } try { return v ? JSON.parse(v) : k in MEM ? JSON.parse(MEM[k]) : d; } catch { return d; } },
-  set(k, v) { MEM[k] = JSON.stringify(v); try { localStorage.setItem(k, MEM[k]); delete MEM[k]; } catch { try { localStorage.removeItem(k); } catch { /* blocked */ } } },
-  del(k) { delete MEM[k]; try { localStorage.removeItem(k); } catch { /* blocked */ } }
+  get(name, d) { const k = keyOf(name); let v = null; try { v = localStorage.getItem(k); } catch { /* blocked */ } try { return v ? JSON.parse(v) : k in MEM ? JSON.parse(MEM[k]) : d; } catch { return d; } },
+  set(name, v) { const k = keyOf(name); if (shut && k !== name) return; MEM[k] = JSON.stringify(v); try { localStorage.setItem(k, MEM[k]); delete MEM[k]; } catch { try { localStorage.removeItem(k); } catch { /* blocked */ } } },
+  del(name) { const k = keyOf(name); delete MEM[k]; try { localStorage.removeItem(k); } catch { /* blocked */ } }
 };
 // The same shuffle every time for the same seed, so answers don’t jump around: [[item, original position], …].
 function shuffled(list, seed) {
@@ -78,10 +84,7 @@ const S = {
   practice: { topic: 'profitability', mode: 'case', difficulty: '', industry: '', school: '', style: '', speed: 'default' },
   run: null, busy: false, ctl: null, clockTimer: null
 };
-const IN_CLAUDE = !!window.claude?.use;
-// Outside Claude (for example on GitHub Pages) nothing on the page can talk to Claude. Put the address of the
-// shared Claude version here to have the site point to it. While it is empty, the site doesn’t mention one.
-const CLAUDE_URL = '';
+const Own = window.CK_OWN({ $, esc, IN_CLAUDE, copyText });   // the visitor's own Claude, for the site outside Claude (own.js)
 const AI = { fn: null, state: 'unknown' };
 AI.ready = new Promise(r => { AI.readyResolve = r; });
 const DICT = { d: null, listening: false, base: '', box: null, of: '', t0: 0, t1: 0, sec: 0, said: '' };
@@ -96,11 +99,19 @@ const LESSON = Object.fromEntries(LESSONS.map(l => [l.id, l]));
 const lessonText = LESSONS.map(l => (l.title + ' ' + stripHtml(l.html)).toLowerCase());
 const MOCKS = window.MOCKS || [];
 const MOCK = Object.fromEntries(MOCKS.map(m => [m.id, m]));
-// A lesson shows the mocks written for it (lesson field); otherwise the general mocks of its topic.
+const LEVELS = ['Easy', 'Moderate', 'Challenging'], casesOf = topic => MOCKS.filter(m => m.topic === topic);
+// The one to play next: a case you have begun, or else the first that you haven’t completed.
+const nextUp = ms => { const part = LS.get('ck.play', {}); return ms.find(m => part[m.id]?.turns?.length) || ms.find(m => !completed(m.id)) || ms[0]; };
+const onePerLevel = ms => LEVELS.map(d => nextUp(ms.filter(m => m.difficulty === d))).filter(Boolean);
+// After a case: another one of the same type, at the same level, or a level up if it went well.
+function nextCase(m, overall) {
+  const to = Math.min(2, LEVELS.indexOf(m.difficulty) + (overall >= 7.5 ? 1 : 0)), far = x => Math.abs(LEVELS.indexOf(x.difficulty) - to);
+  return casesOf(m.topic).filter(x => x.id !== m.id && !completed(x.id)).sort((a, b) => far(a) - far(b))[0] || null;
+}
+// A lesson shows the cases written for it (lesson field); otherwise one of each level from its topic.
 function lessonMocks(l) {
-  if (!l) return [];
   const own = MOCKS.filter(m => m.lesson === l.id);
-  return own.length ? own : MOCKS.filter(m => !m.lesson && m.topic === l.topic);
+  return own.length ? own : onePerLevel(casesOf(l.topic).filter(m => !m.lesson));
 }
 
 /* ------------------------------ store ------------------------------ */
@@ -112,7 +123,8 @@ function setPill(kind, text) {
   const p = $('#store-pill'); p.className = 'pill' + (kind ? ' is-' + kind : ''); p.lastElementChild.textContent = text; p.title = text;
 }
 function pillState() {
-  if (Store.sync === 'ok') setPill('ok', 'Progress saved to your Claude account');
+  if (Account.me) setPill(...Account.pill());
+  else if (Store.sync === 'ok') setPill('ok', 'Progress saved to your Claude account');
   else if (Store.sync === 'failed') setPill('warn', 'Progress saved in this browser only');
   else setPill('', 'Progress saved in this browser');
 }
@@ -121,8 +133,10 @@ async function initStore() {
   Store.learned = new Set(LS.get('cpd.learned', []));
   Store.notes = LS.get('cpd.notes', {});
   Store.loaded = true; Store.readyResolve();
-  pillState(); onDataChanged();
-  if (!window.claude?.use) return;
+  // Signed in on the public site: the same calls that save to the Claude account put things in the account's outbox (account.js).
+  if (Account.me) { Store.db = Account; Store.col = { doc: Account.ref }; Store.notesCol = { doc: day => Account.ref('note-' + day) }; }
+  pillState(); onDataChanged(); Account.start();
+  if (!IN_CLAUDE) return;
   let db = null, user = null;
   try { [db, user] = await Promise.all([claude.use('db'), claude.use('user')]); } catch { /* treat as absent */ }
   let uid = null;
@@ -181,9 +195,14 @@ async function remoteWrite(fn) {
 }
 // Ticks and small choices, kept in one document next to the sessions.
 const prefsNow = () => ({ kind: 'prefs', learned: [...Store.learned], plan: LS.get('ck.plan', {}), done: LS.get('ck.done', {}), quiz: LS.get('ck.quiz', {}) });
-function savePrefs() { learnedWrite = learnedWrite.then(() => remoteWrite(() => Store.prefsDoc.set(prefsNow()))); }
-function keep(k, id, v) { const all = LS.get('ck.' + k, {}); if (v == null) delete all[id]; else all[id] = v; LS.set('ck.' + k, all); savePrefs(); }
+function savePrefs(ticks) {
+  if (Account.me) Account.put(ticks.map(t => 't/' + t));
+  else learnedWrite = learnedWrite.then(() => remoteWrite(() => Store.prefsDoc.set(prefsNow())));
+}
+const allTicks = () => [...[...Store.learned].map(id => 'learned/' + id), ...['plan', 'done', 'quiz'].flatMap(k => Object.keys(LS.get('ck.' + k, {})).map(id => k + '/' + id))];
+function keep(k, id, v) { const all = LS.get('ck.' + k, {}); if (v == null) delete all[id]; else all[id] = v; LS.set('ck.' + k, all); savePrefs([k + '/' + id]); }
 async function pushMissing(remoteIds, prefs) {
+  if (Account.me) { Account.put(Store.sessions.filter(s => !remoteIds.has(s.id)).map(s => s.id)); return; }
   for (const s of Store.sessions) {
     if (remoteIds.has(s.id)) continue;
     if (!(await remoteWrite(() => Store.col.doc(s.id).set(s)))) return;
@@ -208,7 +227,7 @@ async function deleteSession(id) {
 let learnedWrite = Promise.resolve();
 function setLearned(id, on) {
   const s = new Set(Store.learned); on ? s.add(id) : s.delete(id); Store.learned = s;
-  LS.set('cpd.learned', [...s]); savePrefs();
+  LS.set('cpd.learned', [...s]); savePrefs(['learned/' + id]);
   onDataChanged();
 }
 async function saveNote(day, text) {
@@ -216,6 +235,55 @@ async function saveNote(day, text) {
   LS.set('cpd.notes', Store.notes);
   remoteWrite(() => Store.notesCol.doc(day).set({ text, at: Date.now() }));
 }
+/* ---- the account on the public site: what account.js needs to know, and what it brings */
+const itemOf = id => id.startsWith('chat-') ? Chat.one(id.slice(5)) : id.startsWith('note-') ? (Store.notes[id.slice(5)] ? { text: Store.notes[id.slice(5)] } : null) : Store.sessions.find(s => s.id === id);
+const tickOf = (k, id) => k === 'learned' ? (Store.learned.has(id) ? 1 : null) : LS.get('ck.' + k, {})[id] ?? null;
+// What has changed in the account since last time. A change of your own that is still waiting to be saved (it is in the outbox) stays as it is.
+function takeItems(got, out) {
+  const all = new Map(Store.sessions.map(s => [s.id, s])), notes = { ...Store.notes };
+  for (const { id, k, v } of got) {
+    if (out[id]) continue;
+    if (k === 'ticks') {
+      const learned = new Set(Store.learned), mine = (g, x) => out[`t/${g}/${x}`];
+      for (const [x, t] of Object.entries(v.learned || {})) if (!mine('learned', x)) { if (t) learned.add(x); else learned.delete(x); }
+      Store.learned = learned; LS.set('cpd.learned', [...learned]);
+      for (const g of ['plan', 'done', 'quiz']) { const here = LS.get('ck.' + g, {}); for (const [x, t] of Object.entries(v[g] || {})) if (!mine(g, x)) { if (t == null) delete here[x]; else here[x] = t; } LS.set('ck.' + g, here); }
+    } else if (id.startsWith('chat-')) Chat.take(id.slice(5), k === 'chat' && Array.isArray(v?.msgs) ? v : null);
+    else if (id.startsWith('note-')) { if (k === 'note' && typeof v?.text === 'string') notes[id.slice(5)] = v.text; else delete notes[id.slice(5)]; }
+    else if (k === 'gone') all.delete(id);
+    else if (k === 'session' && v?.id === id && Number.isFinite(v.startedAt)) all.set(id, v);
+  }
+  Store.sessions = [...all.values()].sort((a, b) => a.startedAt - b.startedAt); LS.set('cpd.sessions', Store.sessions);
+  Store.notes = notes; LS.set('cpd.notes', notes);
+  onDataChanged();
+}
+// What someone did in this browser before they signed in.
+const strays = () => ({ sessions: Store.sessions.length, lessons: Store.learned.size, chats: LS.get('ck.chats', []).length, open: (LS.get('cpd.run', null)?.run ? 1 : 0) + Object.keys(LS.get('ck.play', {})).length, ticks: allTicks().length - Store.learned.size });
+// It moves into the account's drawer, and waits there to be sent. If there is no room for it, nothing changes.
+function adopt(uid, stamp) {
+  const out = {}, moved = [], at = '@' + uid, move = (a, b) => { const v = localStorage.getItem(a); if (v == null) return; localStorage.removeItem(a); try { localStorage.setItem(b, v); } catch (e) { localStorage.setItem(a, v); throw e; } };
+  for (const id of [...Store.sessions.map(s => s.id), ...LS.get('ck.chats', []).map(c => 'chat-' + c.id), ...Object.keys(Store.notes).map(d => 'note-' + d), ...allTicks().map(t => 't/' + t)]) out[id] = stamp();
+  try {
+    localStorage.setItem('ck.out' + at, JSON.stringify(out)); localStorage.removeItem('ck.since' + at);
+    for (const k of MINE) if (k !== 'ck.out' && k !== 'ck.since') { move(k, k + at); moved.push(k); }   // one after another, so nothing is ever there twice
+    return true;
+  } catch {
+    localStorage.removeItem('ck.out' + at); for (const k of moved) move(k + at, k);
+    return false;
+  }
+}
+// Signing out empties the account's drawer in this browser.
+function forget(uid) { shut = true; for (const k of MINE) { delete MEM[k + '@' + uid]; try { localStorage.removeItem(k + '@' + uid); } catch { /* blocked */ } } }
+// Something was saved in another tab: this one goes on from there, so neither overwrites the other.
+addEventListener('storage', e => {
+  if (e.newValue == null) return;
+  if (e.key === keyOf('cpd.sessions')) Store.sessions = LS.get('cpd.sessions', []);
+  else if (e.key === keyOf('cpd.learned')) Store.learned = new Set(LS.get('cpd.learned', []));
+  else if (e.key === keyOf('cpd.notes')) Store.notes = LS.get('cpd.notes', {});
+  else if (e.key === keyOf('ck.chats')) { Chat.reload(); return; }
+  else if (!['ck.plan', 'ck.done', 'ck.quiz'].some(k => e.key === keyOf(k))) return;
+  onDataChanged();
+});
 function onDataChanged() {
   const v = S.view;
   if (v === 'progress') renderProgress();
@@ -439,12 +507,12 @@ async function hearThis(b) {
 }
 
 /* ------------------------------ router ------------------------------ */
-// Addresses: #home #learn #lesson-<id> #practice #interview #play-<id> #mock-<id> #maths #structures #exhibits #guesstimates
-// (and one address for each drill) #casebooks #school-<name> #find-a-case #progress #score-<id> #recap-<id>
-const VIEWS = ['home', 'overview', 'learn', 'hub', 'practice', 'play', 'drill', 'books', 'finder', 'progress', 'mock', 'score', 'recap'];
-const ROUTES = { '': 'home', home: 'home', learn: 'overview', practice: 'hub', interview: 'practice', casebooks: 'books', 'find-a-case': 'finder', progress: 'progress' };
+// Addresses: #home #learn #lesson-<id> #practice #practice-<type of case> #interview #play-<id> #mock-<id> #maths #structures #exhibits #guesstimates
+// (and one address for each drill) #casebooks #school-<name> #find-a-case #progress #score-<id> #recap-<id> #account
+const VIEWS = ['home', 'overview', 'learn', 'hub', 'practice', 'play', 'drill', 'books', 'finder', 'progress', 'mock', 'score', 'recap', 'account'];
+const ROUTES = { '': 'home', home: 'home', learn: 'overview', practice: 'hub', interview: 'practice', casebooks: 'books', 'find-a-case': 'finder', progress: 'progress', account: 'account' };
 const TAB = { overview: 'learn', learn: 'learn', hub: 'practice', practice: 'practice', play: 'practice', drill: 'practice', mock: 'practice', books: 'casebooks', finder: 'casebooks', progress: 'progress', score: 'progress', recap: 'progress' };
-const TITLES = { overview: 'Lessons', hub: 'Practice', practice: 'Live interview', books: 'Casebooks', finder: 'Case finder', progress: 'Your progress', score: 'Scorecard', recap: 'Recap' };
+const TITLES = { overview: 'Lessons', hub: 'Practice', practice: 'Live interview', books: 'Casebooks', finder: 'Case finder', progress: 'Your progress', score: 'Scorecard', recap: 'Recap', account: 'Your account' };
 let booted = false;
 // The drill that goes with a lesson, and how it is announced there.
 const DRILL_FOR = { flow: 'structures', mece: 'structures', 'm-charts': 'exhibits', 'm-mental': 'maths', 'm-growth': 'maths', 'm-drills': 'maths', pnl: 'maths', invest: 'maths', metrics: 'maths', 'g-method': 'guesstimates', 'g-approach': 'guesstimates', 'g-patterns': 'guesstimates', 'g-checks': 'guesstimates', 'g-data': 'guesstimates' };
@@ -454,10 +522,12 @@ function route() {
   const i = h.indexOf('-'), kind = i > 0 ? h.slice(0, i) : '', id = i > 0 ? h.slice(i + 1) : '';
   if (kind === 'lesson' && LESSON[id]) return showView('learn', id);
   if ((kind === 'mock' || kind === 'play') && MOCK[id]) return showView(kind, id);
+  if (kind === 'practice' && CASE_TOPICS.includes(id)) return showView('hub', id);
   // Sessions may still be loading: these two pages draw themselves again once they arrive (onDataChanged).
   if ((kind === 'score' || kind === 'recap') && id) return showView(kind, id);
   if (kind === 'school') return showView('books', id);
   if (Views.isDrill(h)) return showView('drill', h);
+  if (h === 'own-claude') return showView('practice', 'own');
   showView(ROUTES[h] || 'home');
 }
 function showView(v, id) {
@@ -466,16 +536,17 @@ function showView(v, id) {
   if (S.view === 'progress' && v !== 'progress') S.vs.id = '';   // next time, the latest match is at the top again
   // A finished interview stays on its page until you set up another one or go back to Practice.
   if (v === 'hub' && S.run?.status === 'ended') S.run = null;
+  const last = S.view === 'play' || S.view === 'mock' ? S.lastCase : '';
   S.view = v;
   for (const x of VIEWS) $('#v-' + x).classList.toggle('hide', x !== v);
-  for (const a of $$('.tabs a')) { if (a.dataset.v === TAB[v]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  for (const a of $$('.tabs a, #me-link')) { if (a.dataset.v === (TAB[v] || v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   document.body.classList.toggle('running', v === 'play'); setHH();
   let title = TITLES[v] || '';
   if (v === 'home') Views.home();
   if (v === 'overview') renderOverview();
   if (v === 'learn') { openLesson(id); title = LESSON[id].title; }
-  if (v === 'hub') Views.hub();
-  if (v === 'practice') { if (S.run?.status === 'live' && !S.run.msgs.some(m => m.r === 'c')) S.run.startedAt = Date.now(); renderPractice(); }
+  if (v === 'hub') Views.hub(id, last);
+  if (v === 'practice') { if (id === 'own' && S.run?.status === 'ended') S.run = null; if (S.run?.status === 'live' && !S.run.msgs.some(m => m.r === 'c')) S.run.startedAt = heldAt = Date.now(); renderPractice(); }
   if (v === 'play') { Views.play(id); title = MOCK[id].title; }
   if (v === 'drill') title = Views.drill(id);
   if (v === 'books') Views.books();
@@ -483,13 +554,15 @@ function showView(v, id) {
   if (v === 'progress') renderProgress();
   if (v === 'mock') { openMock(id); title = MOCK[id].title; }
   if (v === 'score') { S.score = id; S.selfFor = null; renderScore(); }
-  if (v === 'recap') { S.recap = id; renderRecap(); }
+  if (v === 'recap') { S.recap = id; S.noText = ''; renderRecap(); }
+  if (v === 'account') { Account.page(); if (Account.on && !Account.me) title = 'Sign in'; }
   document.title = (title ? title + ' · ' : '') + 'CaseKraft';
   Chat.pageChanged();
   if (!booted) return;
   window.scrollTo(0, 0);
   if (v === 'books' && id) { const s = document.getElementById('school-' + id); if (s) { s.scrollIntoView({ block: 'start' }); return; } }
-  if (v === 'practice' && S.run?.status === 'live') return;
+  if (v === 'hub' && id) { Views.showCases(last); return; }
+  if (v === 'practice' && (S.run?.status === 'live' || (id === 'own' && Own.show()))) return;
   const h1 = $$('#v-' + v + ' h1').find(x => x.offsetParent);
   if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
 }
@@ -563,8 +636,9 @@ function renderCaseChips() {
   const rows = [], d = DRILL_FOR[l.id];
   if (d) rows.push(rowLink('#' + d, DRILL_ROW[d][0], DRILL_ROW[d][1], 'Start'));
   if (!box.dataset.extra) {
-    for (const m of lessonMocks(l).slice(0, 5)) rows.push(mockChip(m));
+    for (const m of lessonMocks(l)) rows.push(mockChip(m));
     if (topic) {
+      rows.push(allCases(topic));
       const what = topic === 'guesstimate' ? 'guesstimate' : topicWord(topic) + ' case';
       rows.push(`<button class="casechip" type="button" data-act="practise-topic" data-topic="${esc(topic)}"><span><b>A new ${esc(what)}, live</b><span class="m">${noClaude() ? 'The interviewer writes a new case, checks your sums and scores you at the end' : 'Claude writes it, plays the interviewer and scores you at the end'}</span></span><span class="go">Set up</span></button>`);
       const n = (window.CASES || []).filter(c => c[1] === topic).length;
@@ -576,6 +650,7 @@ function renderCaseChips() {
 function mockChip(m) {
   return `<div class="casechip"><span><b>${esc(m.title)}</b><span class="m">${esc([m.difficulty, m.style, m.minutes + ' min'].filter(Boolean).join(' · '))}${completed(m.id) ? ` <span class="cmp">${esc(completedText(m.id))}</span>` : ''}</span></span><span><a class="go" href="#play-${esc(m.id)}" aria-label="Play: ${esc(m.title)}">Play</a><a class="go" href="#mock-${esc(m.id)}" aria-label="Read: ${esc(m.title)}">Read</a></span></div>`;
 }
+const allCases = topic => rowLink('#practice-' + topic, `All ${casesOf(topic).length} ${topicWord(topic)}${topic === 'guesstimate' ? 's' : ' cases'} to play`, `${plural(casesOf(topic).filter(m => completed(m.id)).length, 'case').replace(/^0 cases/, 'None')} completed so far`, 'See all');
 const rowLink = (href, title, sub, go) => `<a class="casechip" href="${esc(href)}"><span><b>${esc(title)}</b><span class="m">${esc(sub)}</span></span><span class="go">${esc(go)}</span></a>`;
 const tickHtml = on => `<span class="tick ${on ? 'on' : ''}" aria-hidden="true">${on ? '✓' : ''}</span>${on ? '<span class="sr">Done: </span>' : ''}`;
 const bestPlay = id => Store.sessions.filter(s => s.mode === 'play' && s.caseId === id && s.overall != null).sort((a, b) => b.overall - a.overall)[0] || null;
@@ -584,26 +659,39 @@ const completed = id => { const t = LS.get('ck.done', {})['m-' + id]; return t !
 const setCompleted = (id, on) => keep('done', 'm-' + id, on === !!bestPlay(id) ? null : on ? 1 : 0);
 const completedText = id => { const b = bestPlay(id); return b ? `Completed ${dayLabel(b.date).replace(/^(Today|Yesterday)$/, x => x.toLowerCase())}, ${fmt1(b.overall)} out of 10` : 'Completed'; };
 function renderMockLib() {
-  for (const box of $$('#lesson .mocklib')) {
-    const topics = [...new Set(MOCKS.map(m => m.topic))];
-    box.innerHTML = topics.map(t => `<h3>${esc(TOPIC[t]?.name || t)}</h3>` + MOCKS.filter(m => m.topic === t).map(mockChip).join('')).join('');
-  }
+  for (const box of $$('#lesson .mocklib')) box.innerHTML = CASE_TOPICS.map(t => `<h3>${esc(TOPIC[t].name)}</h3>` + onePerLevel(casesOf(t)).map(mockChip).join('') + allCases(t)).join('');
 }
 
 /* ------------------------------ MOCK CASES ------------------------------ */
+// What is said in a case comes in a file of its own (cues.js). Until it is here, the page says so, and then opens the case.
+function caseHere(id, box) {
+  const m = MOCK[id], at = location.hash, here = () => location.hash === at && box.contains($('.waitc', box)); S.lastCase = id;
+  if (m.flow) return true;
+  const show = html => { box.innerHTML = `<div class="waitc"><div class="crumb"><a href="#practice-${m.topic}">← ${esc(TOPIC[m.topic].name)}</a></div><h1>${esc(m.title)}</h1>${html}</div>`; };
+  show('<p class="loading" role="status">Opening the case…</p>');
+  window.CK_TEXT(m.topic).then(() => { if (here()) route(); }, () => { if (here()) show('<p role="alert">This case didn’t load. Check your connection, then try again.</p><div class="row"><button class="btn primary" type="button" data-act="case-again">Try again</button></div>'); });
+  return false;
+}
+// After the page itself, the texts of all the cases, one file at a time. Then each one opens at once, also without a connection.
+async function fetchCases() {
+  if (navigator.connection?.saveData) return;
+  if (document.readyState !== 'complete') await new Promise(r => addEventListener('load', r, { once: true }));
+  await new Promise(r => setTimeout(r, 1500));
+  for (const t of CASE_TOPICS) { try { await window.CK_TEXT(t); } catch { return; } }   // no connection: a case asks again when you open it
+}
 function exhibitHtml(x) {
   return `<div class="exhibit"><div class="xt">${esc(x.title)}</div><div class="tbl"><table class="t"><tr>${x.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${x.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>${x.note ? `<p class="xn">${esc(x.note)}</p>` : ''}</div>`;
 }
 function openMock(id) {
-  const m = MOCK[id]; if (!m) return;
-  const next = MOCKS[(MOCKS.indexOf(m) + 1) % MOCKS.length], guess = m.topic === 'guesstimate';
+  const m = MOCK[id]; if (!caseHere(id, $('#mock'))) return;
+  const ms = casesOf(m.topic), next = ms[(ms.indexOf(m) + 1) % ms.length], guess = m.topic === 'guesstimate';
   const lines = m.flow.map(([who, text, ex]) => {
     if (who === 'n') return `<div class="mnote"><b>Coach’s note</b>${esc(text)}</div>`;
     const msg = `<div class="msg ${who === 'i' ? 'i' : 'c'}"><span class="who">${who === 'i' ? 'Interviewer' : 'Candidate'}</span><span class="say1">${esc(text)}</span>${who === 'c' ? HEAR : ''}</div>`;
     return msg + (ex && m.exhibits?.[ex] ? exhibitHtml(m.exhibits[ex]) : '');
   }).join('');
   const meta = [TOPIC[m.topic]?.name, m.difficulty, m.style, m.industry, m.minutes ? 'about ' + m.minutes + ' min' : ''].filter(Boolean).join(' · ');
-  $('#mock').innerHTML = `<div class="crumb"><a href="#practice">← Practice</a></div><h1>${esc(m.title)}</h1><p class="muted">${esc(meta)}</p>
+  $('#mock').innerHTML = `<div class="crumb"><a href="#practice-${esc(m.topic)}">← ${esc(TOPIC[m.topic].name)}</a></div><h1>${esc(m.title)}</h1><p class="muted">${esc(meta)}</p>
   <div class="banner" id="mock-done">${mockDone(m.id)}</div>
   <div class="mprompt"><b>${guess ? 'The question' : 'The case'}</b>${esc(m.prompt)}</div>
   <div class="tx" role="group" aria-label="Interview transcript">${lines}</div>
@@ -779,19 +867,17 @@ function renderModeSeg() {
   const p = S.practice, drillOnly = TOPIC[p.topic]?.drillOnly;
   if (drillOnly) p.mode = 'drill';
   $$('#mode-seg button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.mode === p.mode)); b.disabled = !!drillOnly && b.dataset.mode === 'case'; });
-  const g = p.topic === 'guesstimate', drill = p.mode === 'drill', off = AI.state === 'off', own = noClaude(), copy = drill && off && !IN_CLAUDE;
+  const g = p.topic === 'guesstimate', drill = p.mode === 'drill', off = AI.state === 'off', own = noClaude(), away = drill && Own.on;   // away: the quiz needs Claude, so here it runs in your own
   $('#mode-seg [data-mode=case]').textContent = g ? 'Guesstimate interview' : 'Case interview';
-  $('#start-random').textContent = copy ? 'Copy the quiz prompt' : drill ? 'Start the quiz' : g ? 'Start a new guesstimate' : 'Start a new case';
-  $('#start-buddy').classList.toggle('hide', drill);
-  $('#copy-prompt').classList.toggle('hide', drill || !off || IN_CLAUDE);
+  $('#start-random').textContent = drill ? 'Start the quiz' : g ? 'Start a new guesstimate' : 'Start a new case';
+  $('#start-random').classList.toggle('hide', away); $('#start-buddy').classList.toggle('hide', drill);
   for (const id of ['#f-diff', '#f-ind', '#f-school']) $(id).closest('label').classList.toggle('hide', drill);
   $('#f-style').closest('label').classList.toggle('hide', drill || g);
   $('#f-speed').closest('label').classList.toggle('hide', off);
-  $('#gen-note').textContent = copy ? 'The quiz needs an AI chat. Paste the prompt into Claude or any other one. It asks you six questions, one at a time, and gives you a verdict after each.'
-    : drill ? 'Six spoken-style questions on this topic, one at a time, with a short verdict after each answer. If you think it marked you wrongly, press “I think I’m right” and it checks again.'
+  $('#gen-note').textContent = away ? '' : drill ? 'Six spoken-style questions on this topic, one at a time, with a short verdict after each answer. If you think it marked you wrongly, press “I think I’m right” and it checks again.'
     : (own ? 'The company, its story and the numbers are made up when you press start, so no two interviews are the same. The interviewer is built into this page and works without AI: it answers from the facts of the case, redoes your sums and listens for the points that matter. '
       : 'Leave a choice on “Any” for a surprise. Claude writes the case, its data and a model solution before you start, and the page redoes the sums in it. ') + 'If the interviewer questions a sum and you’re still sure of it, press “I think I’m right”.';
-  renderPickers(); renderHow();
+  renderPickers(); renderHow(); Own.box(drill);
 }
 // Which schools and industries you can choose depends on the kind of case, and on each other. The built-in writer only offers what it can write.
 function renderPickers() {
@@ -805,11 +891,9 @@ function renderPickers() {
   fill('#f-ind', '<option value="">Any industry</option>' + inds.map(x => `<option>${esc(x)}</option>`).join(''), p.industry || '');
 }
 function renderAIBanner() {
-  const b = $('#ai-banner'), show = AI.state === 'off' && (IN_CLAUDE || !!CLAUDE_URL);
+  const b = $('#ai-banner'), show = AI.state === 'off' && IN_CLAUDE;
   b.classList.toggle('hide', !show);
-  if (show) b.innerHTML = IN_CLAUDE
-    ? '<span>Claude isn’t available on this page right now, so the built-in interviewer runs your case. To use Claude, sign in and allow this page to use it when it asks.</span>'
-    : `<span>The interviewer on this page works without AI. In the Claude version, Claude plays the interviewer and can discuss anything you bring up.</span><a class="btn small" href="${CLAUDE_URL}" target="_blank" rel="noopener">Open the Claude version</a>`;
+  if (show) b.innerHTML = '<span>Claude isn’t available here right now, so the built-in interviewer runs your case. Did somebody share this page with you? Then make your own copy, and Claude works in it: choose <b>Duplicate</b>, which may be in the menu next to the page’s name. If the page is yours, sign in and allow it to use Claude when it asks.</span>';
   if (S.view === 'practice' && !S.run) { renderModeSeg(); renderReco(); }
   if (S.view === 'progress') renderProgress();   // the coach's note button needs Claude
   if (S.view === 'score') renderScore();         // and so does scoring it again
@@ -837,7 +921,7 @@ function renderReco() {
 /* ------------------------------ PRACTICE: interview ------------------------------ */
 function persistRun() {
   if (!S.run) return;
-  if (S.run.status === 'live' && S.run.mode !== 'buddy') LS.set('cpd.run', { at: Date.now(), run: S.run });
+  if (S.run.status === 'live' && S.run.mode !== 'buddy') LS.set('cpd.run', { at: runNow(), run: S.run });
 }
 function clearSavedRun() { LS.del('cpd.run'); }
 async function confirmDlg(msg, yes = 'Yes', no = 'Cancel') {
@@ -856,18 +940,26 @@ async function aiReady() {
   if (AI.state !== 'off') return true;
   openDlg(IN_CLAUDE
     ? `<h2>This needs Claude</h2><p>Open this page while signed in to Claude, and allow it to use Claude when it asks. Live interviews, written cases and drills work without it.</p><div class="row"><a class="btn primary" href="#interview" data-act="close-dlg">Set up an interview</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`
-    : `<h2>This one needs an AI chat</h2><p>The interviewer built into this page can only run the cases it wrote itself. Start a new case, or copy a prompt there and paste it into Claude or any other AI chat.</p><div class="row"><a class="btn primary" href="#interview" data-act="close-dlg">Set up an interview</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`);
+    : `<h2>This one needs Claude</h2><p>The interviewer built into this page can only run the cases it wrote itself. Start a new one, or use your own Claude: it opens in a new tab with everything written.</p><div class="row"><a class="btn primary" href="#interview" data-act="close-dlg">Set up an interview</a><a class="btn" href="#own-claude" data-act="close-dlg">Use my own Claude</a><button class="btn ghost" type="button" data-act="close-dlg">Close</button></div>`);
   return false;
 }
 const goRoom = () => { if (location.hash !== '#interview') location.hash = '#interview'; else renderPractice(); };
-// For copies of the site without Claude: one prompt that makes any AI chat run the whole interview, ending included.
+// For the site without Claude: one prompt that makes the visitor's own Claude, or any AI chat, run the whole interview, ending included.
+// short is the same in fewer words, for a link on a phone.
 function portablePrompt() {
   const p = S.practice, drill = p.mode === 'drill';
-  if (drill) return `You are a sharp but friendly case-interview coach. Quiz me on: ${TOPIC[p.topic]?.name || 'all case types'}. I am an MBA student preparing for consulting interviews.
-Ask exactly 6 questions, one at a time, and wait for my answer each time. Mix definitions, clarifying questions, mini-structures, quick maths, a small data table and a short recommendation. After each answer, say whether it was right, partly right or wrong, and the key point I missed, in one or two sentences. Before you call a sum wrong, redo it my way: another right route and sensible rounding both count. If I tell you that you marked me wrongly, redo it from scratch, and if I was right, say so and correct the mark. After question 6, write "End of quiz" and ask if I want my result. Only when I say yes, give me a score out of 6, what went well, and what to revise.`;
+  if (drill) return { full: `You are a sharp but friendly case-interview coach. Quiz me on: ${TOPIC[p.topic]?.name || 'all case types'}. I am an MBA student preparing for consulting interviews.
+Ask exactly 6 questions, one at a time, and wait for my answer each time. Mix definitions, clarifying questions, mini-structures, quick maths, a small data table and a short recommendation. After each answer, say whether it was right, partly right or wrong, and the key point I missed, in one or two sentences. Before you call a sum wrong, redo it my way: another right route and sensible rounding both count. If I tell you that you marked me wrongly, redo it from scratch, and if I was right, say so and correct the mark. After question 6, write "End of quiz" and ask if I want my result. Only when I say yes, give me a score out of 6, what went well, and what to revise.` };
   // The kinds that come up in the casebooks go in as a list, so that reading the prompt doesn't give your case away.
   const o = genOptions(), guess = o.kind === 'guess', kinds = GEN.P.filter(x => x.topic === o.topic && (!p.school || booksOf(x).includes(p.school)));
-  return `You are an experienced consulting interviewer at a top strategy firm. Run a live mock ${guess ? 'guesstimate' : 'case'} interview with me. I am an MBA student preparing for placements.
+  const short = `Be a consulting interviewer and run a live mock ${guess ? 'guesstimate' : 'case'} interview with me, an MBA student.
+${TOPIC[o.topic].name}, ${String(o.difficulty).toLowerCase()}${o.industry ? ', ' + o.industry : ''}. Setting: ${o.place || 'India, in Rs, lakh and crore'}.
+Make up the client, the data and the answer first, and keep them to yourself. All numbers must fit together.
+- Start with the prompt: two or three sentences, nothing else.
+- Answer only what I ask, under 80 words, one question at a time. When I ask for data, show a small table. Hints only if I ask.
+- Before you question a sum, redo it my way. Another right route counts. If I push back and I'm right, say so and move on.
+- No feedback until the end. After my ${guess ? 'estimate and a check' : 'recommendation'}, write "End of interview" and ask if I want my scorecard: 1 to 5 for structure, analysis, maths, insight, synthesis and communication, what to fix, and the model answer.`;
+  return { short, full: `You are an experienced consulting interviewer at a top strategy firm. Run a live mock ${guess ? 'guesstimate' : 'case'} interview with me. I am an MBA student preparing for placements.
 
 THE ${guess ? 'GUESSTIMATE' : 'CASE'}
 - Type: ${TOPIC[o.topic].name}. Level: ${o.difficulty}.
@@ -888,8 +980,9 @@ HOW TO RUN IT
 9. Once I have given my ${guess ? 'estimate and a sanity check' : 'recommendation'}, ask if I want to add anything. Then write "End of interview" and ask whether I want to see my scorecard. Do not score me before I say yes.
 10. The scorecard: 1 to 5 for clarifying, structuring, analysis, maths, insight, synthesis and communication, an overall score out of 10, what went well, what to fix, what I missed, and the model solution. Be honest: 3 is adequate. Check every sum again before you comment on it, and say where you were wrong yourself. Then offer a recap: each question, my answer and a one-line comment.
 
-Start now with the prompt.`;
+Start now with the prompt.` };
 }
+Own.asks.interview = portablePrompt;
 async function copyText(t, okEl) {
   let ok = false; try { await navigator.clipboard.writeText(t); ok = true; } catch { /* the browser said no */ }
   if (ok && okEl) { const was = okEl.textContent; okEl.textContent = 'Copied'; setTimeout(() => { okEl.textContent = was; }, 1800); }
@@ -987,12 +1080,21 @@ function runButtons() {
   const live = S.run.status === 'live';
   for (const [id, on] of [['#run-hint', live && S.run.mode !== 'drill'], ['#run-end', live], ['#run-quit', live], ['#composer', live], ['#run-ask', !live], ['#run-over', !live]]) $(id).classList.toggle('hide', !on);
 }
+// The clock counts your time only. It stands still while Claude is thinking, while you hear a strong answer, and while the page is out of sight.
+const HOLD = new Set(); let heldAt = 0;
+const runNow = () => HOLD.size ? heldAt : Date.now();
+function hold(why, on) {
+  if (S.run?.status !== 'live' || S.run.mode === 'buddy') { HOLD.clear(); return; }
+  if (on) { if (!HOLD.size) heldAt = Date.now(); HOLD.add(why); }
+  else if (HOLD.delete(why) && !HOLD.size) S.run.startedAt += Date.now() - heldAt;
+}
+document.addEventListener('visibilitychange', () => hold('hidden', document.hidden));
 function startClock() {
-  clearInterval(S.clockTimer);
-  const tick = () => { if (S.run) $('#run-clock').textContent = mmss((Date.now() - S.run.startedAt) / 1000); };
+  clearInterval(S.clockTimer); if (document.hidden) hold('hidden', true); $('#run-of').textContent = S.run.mode === 'case' ? `of ${Versus.minutesOf(S.run)} min` : '';
+  const tick = () => { if (S.run) $('#run-clock').textContent = mmss(Math.max(0, runNow() - S.run.startedAt) / 1000); };
   tick(); S.clockTimer = setInterval(tick, 1000);
 }
-function stopRun(bye) { S.ctl?.abort(); clearInterval(S.clockTimer); document.body.classList.remove('running'); stopSpeaking(); if (!bye) hush(); }   // bye: the interviewer is still saying goodbye
+function stopRun(bye) { for (const w of [...HOLD]) hold(w, false); S.ctl?.abort(); clearInterval(S.clockTimer); document.body.classList.remove('running'); stopSpeaking(); if (!bye) hush(); }   // bye: the interviewer is still saying goodbye
 function addMsg(r, t, thinking) {
   const el = document.createElement('div');
   el.className = 'msg ' + r + (thinking ? ' think' : '');
@@ -1014,7 +1116,7 @@ function keepEnd(c) {
   }).observe(c);
 }
 function setBusy(b) {
-  S.busy = b; $('#send').disabled = b; $('#run-hint').disabled = b; $('#run-end').disabled = b && !S.run?.msgs.length;
+  S.busy = b; if (S.run?.engine !== 'sim') hold('thinking', b); $('#send').disabled = b; $('#run-hint').disabled = b; $('#run-end').disabled = b && !S.run?.msgs.length;
   $('#stop-gen').classList.toggle('hide', !b || S.run?.engine === 'sim');
   if (S.run?.status === 'live') { if (b) voiceState('thinking'); else if (VO.state === 'thinking') yourTurn(); }
 }
@@ -1173,7 +1275,8 @@ function strongBtn() {
     els[n]?.insertAdjacentHTML('afterend', `<button class="btn small ghost strongb" type="button" data-act="strong" data-i="${i}">${talking() && VO.mouth && VO.set.on ? 'Hear' : 'See'} a strong answer</button>`); return;
   }
 }
-async function showStrong(b) {
+async function showStrong(b) { hold('strong', true); try { await openStrong(b); } finally { hold('strong', false); } }
+async function openStrong(b) {
   const run = S.run, i = Number(b.dataset.i); if (!run || b.disabled) return;
   let t = strongText(run, i);
   if (!t) {
@@ -1269,7 +1372,8 @@ async function finishRun(auto) {
   S.ending = false;
   if (S.run !== run || run.status !== 'live') return;
   stopRun(auto); clearSavedRun();
-  Object.assign(run, { status: 'ended', auto: !!auto, endedAt: Date.now() });
+  // Stopped before the end: that earns no points for speed. Claude doesn't always notice that a case is over, so there a fair number of answers counts as done.
+  Object.assign(run, { status: 'ended', auto: !!auto, endedAt: Date.now(), early: !auto && run.mode === 'case' && (run.engine === 'sim' || answerIdx(run.msgs).length < 6) });
   const rec = buildRecord(run, {}), own = rec.sim && simPart(rec);
   await saveSession(own ? { ...rec, ...own } : { ...rec, scores: null, overall: null, unscored: true });
   if (S.run !== run) return;
@@ -1303,7 +1407,7 @@ function carryOn() {
   S.scoring[run.id]?.ctl?.abort(); delete S.scoring[run.id];
   Store.sessions = Store.sessions.filter(s => s.id !== run.id); LS.set('cpd.sessions', Store.sessions);
   remoteWrite(() => Store.col.doc(run.id).delete());
-  run.startedAt += Date.now() - run.endedAt; run.status = 'live'; delete run.endedAt; delete run.auto;
+  run.startedAt += Date.now() - run.endedAt; run.status = 'live'; delete run.endedAt; delete run.auto; delete run.early;
   showRunUI(); persistRun();
   if (run.msgs.length && run.msgs[run.msgs.length - 1].r === 'c') interviewerTurn();
 }
@@ -1368,6 +1472,35 @@ TRANSCRIPT (I = interviewer; C1, C2 … = the candidate's numbered answers)
 ${numberedTranscript(run.msgs).slice(0, 60000)}
 >>>`;
 }
+// The same for the visitor's own Claude, in a chat: no JSON, and they can go on asking.
+function secondPrompt(s) {
+  return `You are a senior consulting interviewer. Give me a second opinion on my mock ${s.brief?.kind === 'guess' ? 'guesstimate' : 'case'} interview. I’m an MBA student preparing for placements. Be honest and specific, like a real first-round screen: 3 is adequate, 4 strong, 5 exceptional. In the text below I am the candidate.${s.spoke ? ' I spoke my answers, so read past the grammar and the odd misheard word.' : ''}
+
+${FAIR.SUM_RULES}
+
+${FAIR.FAIR_RULES}
+
+First redo every sum of mine, my own way, and tell me in a line each whether it was right. If the interviewer questioned an answer that was right, say so.
+Then give me:
+- a score from 1 to 5 for clarifying, structuring, analysis, maths, insight, synthesis and communication, and an overall score out of 10
+- two or three things I did well, with my own words
+- two or three things to fix, and what I missed
+- my weakest answer, rewritten the way a strong candidate would say it.
+After that I may ask you about single answers.
+
+THE CASE: ${s.caseTitle}. The interviewer’s notes, which I didn’t see during the interview:
+<<<
+${String(briefText(s.brief)).slice(0, 20000)}
+>>>
+
+THE INTERVIEW (I = interviewer; C1, C2 … = my numbered answers)
+<<<
+${numberedTranscript(s.transcript || []).slice(0, 60000)}
+>>>`;
+}
+Own.asks.score = a => { const s = Store.sessions.find(x => x.id === a.dataset.id); return { full: s ? secondPrompt(s) : '', what: 'the whole interview' }; };
+const secondHtml = s => !Own.on || s.mode !== 'case' || s.unscored || !s.brief || !s.transcript?.some(m => m.r === 'c') ? ''
+  : `<div class="ownp second"><h2>A second opinion</h2><p>Your own Claude can mark this interview too. It gets the whole conversation and the case notes, and redoes every sum first.</p>${Own.link('score', 'Ask my Claude to mark it', 'btn small dark', ` data-id="${esc(s.id)}"`)}<p class="muted" data-own-say role="status"></p></div>`;
 // For a session saved before answers had comments: ask for the comments alone.
 function notesPrompt(s) {
   return `You are a senior consulting interviewer going back over a finished mock ${s.brief?.kind === 'guess' ? 'guesstimate' : 'case'} interview with an MBA candidate, answer by answer, so they can learn from the replay. Use the case notes (they include the model solution).
@@ -1456,7 +1589,7 @@ function buildRecord(run, out) {
   const strong = Object.fromEntries(Object.entries(run.engine === 'sim' ? {} : run.strong || {}).filter(([i]) => i >= from).map(([i, t]) => [i - from, t]));
   return {
     kind: 'session', v: 1, id: run.id, date: dayKey(run.startedAt), startedAt: run.startedAt, endedAt: end, durationSec: Math.round((end - run.startedAt) / 1000),
-    mode: run.mode, topic: run.topic, caseId: run.caseId || '', caseTitle: run.title, caseSrc: run.src || '', difficulty: run.difficulty || '', firm: run.firm || '', hints: run.hints || 0,
+    mode: run.mode, topic: run.topic, caseId: run.caseId || '', caseTitle: run.title, caseSrc: run.src || '', difficulty: run.difficulty || '', firm: run.firm || '', hints: run.hints || 0, ...(run.early ? { early: 1 } : {}),
     brief: run.brief || null, scratch: String(run.scratch || '').slice(0, 4000), transcript: msgs, ...(sim ? { sim } : {}), ...(Object.keys(strong).length ? { strong } : {}), ...(run.spoke ? { spoke: run.spoke } : {}), ...scorePart(run.mode, out, run.msgs, from)
   };
 }
@@ -1551,14 +1684,15 @@ function renderScore() {
   if (S.selfFor === s.id) body = `<h2>Score it yourself</h2><p>1 means it wasn’t there, 3 is good enough, 5 is excellent.</p>${slidersHtml()}<div class="row"><button class="btn primary" type="button" data-act="save-self">Save my scores</button><button class="btn ghost" type="button" data-act="self-cancel">Cancel</button></div>`;
   else if (s.unscored && job?.busy) body = `<div class="wait" role="status"><h2><span class="spin"></span>Writing your scorecard</h2><p>Claude is redoing your sums and comparing your answers with the model solution, then reads the scorecard once more. This usually takes a minute or two, and the result appears here by itself.</p></div><div class="row">${recap}</div>`;
   else if (s.unscored) body = `<div class="wait"><h2>No scorecard yet</h2><p>${job?.err ? esc(job.err) : 'This interview was saved before it was scored. Nothing is lost.'}</p></div><div class="row"><button class="btn primary" type="button" data-act="score-now" data-id="${esc(s.id)}">Score it now</button><button class="btn" type="button" data-act="self-score" data-id="${esc(s.id)}">Score it myself</button>${recap}</div>`;
-  else body = resultBody(s, skillBaseline(s.startedAt, s.id)) + `<div class="row" style="margin-top:26px">${recap}${s.brief ? `<button class="btn" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : ''}${againBtn(s)}</div>${rescoreHtml(s, job)}${heardHtml(s)}${spokeHtml(s)}${kindHtml(s)}`;
+  else body = resultBody(s, skillBaseline(s.startedAt, s.id)) + `<div class="row" style="margin-top:26px">${recap}${s.brief ? `<button class="btn" type="button" data-act="show-brief" data-id="${esc(s.id)}">See the model solution</button><button class="btn ghost" type="button" data-act="redo" data-id="${esc(s.id)}">Try this case again</button>` : ''}${againBtn(s)}</div>${rescoreHtml(s, job)}${heardHtml(s)}${spokeHtml(s)}${secondHtml(s)}${kindHtml(s)}`;
   box.innerHTML = `${crumb}<h1>${esc(s.caseTitle)}</h1><p class="muted">${esc(meta)}</p>${Versus.line(s.id)}${body}<p class="credit"><button class="link" type="button" data-act="del-session" data-id="${esc(s.id)}">Delete this session</button></p>`;
 }
 // A live interview can be scored again if a mark looks unfair. The old score stays until the new one is ready.
 const rescoreHtml = (s, job) => s.mode !== 'case' || s.sim || !s.brief || !s.transcript?.length || AI.state !== 'ready' ? ''
   : job?.busy ? '<p class="rescore" role="status"><span class="spin"></span>Scoring it again. Every sum is redone first, so this takes a minute or two.</p>'
   : `<p class="rescore">${job?.err ? `<span class="no">${esc(job.err)}</span>` : 'Does a mark look unfair? Have it scored again, with every sum redone from scratch.'} <button class="link" type="button" data-act="score-again" data-id="${esc(s.id)}">${job?.err ? 'Try again' : 'Score it again'}</button></p>`;
-const againBtn = s => s.mode === 'play' ? `<a class="btn ghost" href="#play-${esc(s.caseId)}" data-act="play-again" data-id="${esc(s.caseId)}">Play it again</a><a class="btn ghost" href="#practice">Another case</a>`
+const nextBtn = s => { const m = MOCK[s.caseId], x = m && nextCase(m, s.overall); return `${x ? `<a class="btn" href="#play-${esc(x.id)}">Next: ${esc(x.title)}</a>` : ''}<a class="btn ghost" href="#practice${m ? '-' + m.topic : ''}">${m ? `All ${topicWord(m.topic)}${m.topic === 'guesstimate' ? 's' : ' cases'}` : 'Another case'}</a>`; };
+const againBtn = s => s.mode === 'play' ? `<a class="btn ghost" href="#play-${esc(s.caseId)}" data-act="play-again" data-id="${esc(s.caseId)}">Play it again</a>${nextBtn(s)}`
   : s.caseId === 'maths' ? '<a class="btn ghost" href="#maths">Another sprint</a>'
   : s.mode === 'drill' ? `<button class="btn ghost" type="button" data-act="drill-again" data-topic="${esc(s.topic)}">Another quiz</button>` : '<button class="btn ghost" type="button" data-act="back-setup">Another interview</button>';
 
@@ -1648,12 +1782,12 @@ function recommendation() {
 }
 // The matches against yourself (versus.js) come first, then your strong and weak spots and your topics.
 function renderProgress() {
-  const box = $('#progress'); if (!box) return;
-  if (!Store.loaded) { box.innerHTML = '<h1>You versus you</h1><p class="loading">Loading your saved sessions…</p>'; return; }
+  const box = $('#prog'); if (!box) return;
+  if (!Store.loaded || Account.first()) { box.innerHTML = '<h1>You versus you</h1><p class="loading">Getting your progress…</p>'; return; }
   const some = Store.sessions.length > 0;
   const data = `<h2 style="margin-top:44px">Your data</h2><p style="max-width:44em">Moving to another copy of CaseKraft, or coming from the earlier case prep page? Copy your data there and paste it here.</p><div class="row"><button class="btn ghost" type="button" data-act="open-paste">Paste my data</button>${some ? '<button class="btn ghost" type="button" data-act="copy-data">Copy all my data</button>' : ''}</div>`;
   if (!some) {
-    box.innerHTML = `<h1>You versus you</h1><div class="empty"><h2>No matches yet</h2><p>Play a case, do a live interview or finish a maths sprint. Your first score is the one to beat. From the second one on, every session is a match against your last, skill by skill.</p><div class="row"><a class="btn primary" href="#practice">Choose a case</a><a class="btn ghost" href="#maths">Do a maths sprint</a></div></div>${data}`;
+    box.innerHTML = `<h1>You versus you</h1>${Account.nudge()}<div class="empty"><h2>No matches yet</h2><p>Play a case, do a live interview or finish a maths sprint. Each one earns points: for good answers above all, and for a harder case and a quicker finish. From the second one on, you play against your last.</p><div class="row"><a class="btn primary" href="#practice">Choose a case</a><a class="btn ghost" href="#maths">Do a maths sprint</a></div></div>${data}`;
     return;
   }
   const key = Store.sessions.reduce((a, s) => s.date > a ? s.date : a, ''), day = key === dayKey() ? 'today' : key === dayKey(Date.now() - 864e5) ? 'yesterday' : 'that day', note = Store.notes[key];
@@ -1662,7 +1796,7 @@ function renderProgress() {
   const tried = TOPICS.filter(t => t.id !== 'mixed' && ts[t.id].n).sort((a, b) => ts[b.id].avg - ts[a.id].avg), topT = tried[0], lowT = tried.length > 1 ? tried[tried.length - 1] : null;
   const card = (h, k, p, red) => `<div class="card${red ? ' red' : ''}"><h3>${h}</h3><div class="k">${k}</div><p>${p}</p></div>`;
   box.innerHTML = `${Versus.page()}
-  ${note || AI.state === 'ready' ? `<h2 style="margin-top:44px">Coach’s note</h2>${note ? `<div class="coach"><b>For ${esc(dayLabel(key).replace(/^(Today|Yesterday)$/, x => x.toLowerCase()))}</b>\n${esc(note)}</div>` : ''}${AI.state === 'ready' ? `<button class="btn small ${note ? 'ghost' : 'dark'}" type="button" data-act="coach" data-day="${esc(key)}">${note ? 'Rewrite the coach’s note' : 'Write a coach’s note for ' + day}</button>` : ''}` : ''}
+  ${note || AI.state === 'ready' || Own.on ? `<h2 style="margin-top:44px">Coach’s note</h2>${note ? `<div class="coach"><b>For ${esc(dayLabel(key).replace(/^(Today|Yesterday)$/, x => x.toLowerCase()))}</b>\n${esc(note)}</div>` : ''}${AI.state === 'ready' ? `<button class="btn small ${note ? 'ghost' : 'dark'}" type="button" data-act="coach" data-day="${esc(key)}">${note ? 'Rewrite the coach’s note' : 'Write a coach’s note for ' + day}</button>` : Own.on ? `<div class="ownp"><p style="max-width:44em">Your own Claude can read your latest results, say what got better, and tell you what to work on next.</p>${Own.link('coach', 'Ask my Claude for a coach’s note', 'btn small dark', ` data-day="${esc(key)}"`)}<p class="muted" data-own-say role="status"></p></div>` : ''}` : ''}
   <h2 style="margin-top:44px">Your strong and weak spots</h2><p class="cap">From your recent sessions. The latest count most.</p>
   <div class="cards">
     ${card('Strongest skill', best ? esc(best.name) : '–', best ? fmt1(ws[best.id].v) + ' out of 5' : 'Needs scored interviews')}
@@ -1675,18 +1809,22 @@ function renderProgress() {
   ${data}`;
   Versus.drawn();
 }
-async function writeCoachNote(day, btn) {
-  if (!AI.fn) return;
+function coachPrompt(day) {
   const di = dayInsight(day);
   const ws = weightedSkills(Store.sessions.filter(s => s.date <= day));
   const lines = di.ss.map(s => `- ${TOPIC[s.topic]?.name} ${s.mode}: "${s.caseTitle}" scored ${fmt1(s.overall)}/10 (${s.verdict}). Skills: ${s.scores ? SKILLS.map(k => k.name + ' ' + (s.scores[k.id] ?? 'n/a')).join(', ') : 'drill'}. Fix: ${(s.improvements || []).join(' | ')}. Missed: ${(s.missed || []).join(' | ')}`).join('\n');
-  const prompt = `You are a case-interview coach for an MBA student preparing for consulting placements. Write a short coaching note (at most 120 words, plain text, no headings, second person) for ${day === dayKey() ? 'today' : 'this day'}: what improved compared with earlier days, the single most important thing to fix next, and a concrete plan for the next practice session (which case type or drill, and what to focus on).
+  return `You are a case-interview coach for an MBA student preparing for consulting placements. Write a short coaching note (at most 120 words, plain text, no headings, second person) for ${day === dayKey() ? 'today' : 'this day'}: what improved compared with earlier days, the single most important thing to fix next, and a concrete plan for the next practice session (which case type or drill, and what to focus on).
 
 THIS DAY'S SESSIONS
 ${lines}
 
 SKILL AVERAGES BEFORE THIS DAY (out of 5): ${SKILLS.map(k => k.name + ' ' + fmt1(di.base[k.id])).join(', ')}
 RECENT WEIGHTED SKILL AVERAGES: ${SKILLS.map(k => k.name + ' ' + fmt1(ws[k.id]?.v)).join(', ')}`;
+}
+Own.asks.coach = a => ({ full: coachPrompt(a.dataset.day), what: 'the list of your results' });
+async function writeCoachNote(day, btn) {
+  if (!AI.fn) return;
+  const prompt = coachPrompt(day);
   btn.disabled = true; btn.textContent = 'Writing…';
   try {
     const { text } = await AI.fn(prompt, { cache: false, modelTier: 'default' });
@@ -1713,9 +1851,15 @@ function renderRecap() {
   if (!s) { box.innerHTML = back + '<h1>Session not found</h1><p>It may have been deleted, or saved in another browser.</p><a class="btn primary" href="#progress">See your progress</a>'; return; }
   const drill = s.mode === 'drill', play = s.mode === 'play', tx = s.transcript || [], b = s.brief, mock = play ? MOCK[s.caseId] : null;
   const noteAt = new Map((s.answerNotes || []).map(x => [x.i, x])), slipAt = new Map((s.slips || []).map(x => [x.i, x]));
+  // The tables of a written case come with its text.
+  let table = x => mock?.exhibits?.[x] ? exhibitHtml(mock.exhibits[x]) : '';
+  if (mock && !mock.flow && tx.some(m => m.x)) {
+    table = x => x ? `<p class="muted small">${S.noText === s.id ? 'The table that belongs here didn’t load. Open this recap again to see it.' : 'Loading the table…'}</p>` : '';
+    if (S.noText !== s.id) window.CK_TEXT(mock.topic).catch(() => { S.noText = s.id; }).then(() => { if (S.view === 'recap' && S.recap === s.id) renderRecap(); });
+  }
   let n = 0;
   const lines = tx.map((m, i) => {
-    if (m.r === 'i') return `<div class="msg i"><span class="who">${drill ? 'Question' : 'Interviewer'}</span><span>${esc(m.t)}</span></div>${m.x && mock?.exhibits?.[m.x] ? exhibitHtml(mock.exhibits[m.x]) : m.ex ? exhibitHtml(m.ex) : ''}${m.bad ? '<div class="mnote inote"><b>The interviewer was wrong here</b>You had it right, so this doesn’t count against you.</div>' : ''}`;
+    if (m.r === 'i') return `<div class="msg i"><span class="who">${drill ? 'Question' : 'Interviewer'}</span><span>${esc(m.t)}</span></div>${table(m.x) || (m.ex ? exhibitHtml(m.ex) : '')}${m.bad ? '<div class="mnote inote"><b>The interviewer was wrong here</b>You had it right, so this doesn’t count against you.</div>' : ''}`;
     const ask = isAsk(m.t), note = noteAt.get(i), slip = slipAt.get(i);
     return `<div class="msg c${ask ? ' ask' : ''}"><span class="who">${m.t === HINT_MSG ? 'You asked for a hint' + (m.free ? ', which doesn’t count' : '') : ask ? 'You asked for a second look' : 'Your answer ' + (++n) + (m.ok === 1 ? ', number right' : m.ok === 0 ? ', number off' : '')}</span><span>${esc(m.t)}</span></div>${slip ? `<div class="mnote rnote"><b>The interviewer got this one wrong</b>${esc(slip.note)}</div>` : ''}${noteHtml(s, note, i)}`;
   }).join('');
@@ -1774,7 +1918,7 @@ function updateSession(rec) {
 function pageContext() {
   const v = S.view, cut = (t, n = 9000) => String(t || '').slice(0, n);
   if (v === 'learn' && LESSON[S.lesson]) { const l = LESSON[S.lesson]; return { title: l.title, text: `The lesson “${l.title}” (module: ${l.mod.title}):\n${cut(stripHtml(l.html))}`, ask: ['Explain this in simpler words', 'Give me an example with numbers', 'How would an interviewer test this?'] }; }
-  if (v === 'mock') { const m = MOCK[location.hash.slice(6)]; if (m) return { title: m.title, text: `A written example case, which the student is reading in full.\nPROMPT: ${m.prompt}\n${Object.values(m.exhibits || {}).map(exhibitText).join('\n')}\n${cut(m.flow.map(([w, t]) => (w === 'i' ? 'Interviewer: ' : w === 'c' ? 'Candidate: ' : 'Coach’s note: ') + t).join('\n'), 11000)}`, ask: ['Why is this a strong structure?', 'Go through the maths step by step', 'What else could the candidate have said?'] }; }
+  if (v === 'mock') { const m = MOCK[location.hash.slice(6)]; if (m?.flow) return { title: m.title, text: `A written example case, which the student is reading in full.\nPROMPT: ${m.prompt}\n${Object.values(m.exhibits || {}).map(exhibitText).join('\n')}\n${cut(m.flow.map(([w, t]) => (w === 'i' ? 'Interviewer: ' : w === 'c' ? 'Candidate: ' : 'Coach’s note: ') + t).join('\n'), 11000)}`, ask: ['Why is this a strong structure?', 'Go through the maths step by step', 'What else could the candidate have said?'] }; }
   const sid = v === 'score' ? S.score : v === 'recap' ? S.recap : v === 'practice' && S.run?.status === 'ended' ? S.run.id : '';
   const s = sid && Store.sessions.find(x => x.id === sid);
   const nth = new Map(answerIdx(s?.transcript || []).map((i, k) => [i, `Answer ${k + 1}: `]));
@@ -1803,7 +1947,7 @@ const cleanSession = x => {
   const scores = x.scores && typeof x.scores === 'object' ? Object.fromEntries(SKILLS.map(k => [k.id, typeof x.scores[k.id] === 'number' ? clamp(x.scores[k.id], 1, 5) : null])) : null;
   return {
     kind: 'session', v: 1, id: x.id, date: dayKey(x.startedAt), startedAt: x.startedAt, endedAt: Number(x.endedAt) || x.startedAt, durationSec: clamp(Number(x.durationSec) || 0, 0, 86400),
-    mode: ['case', 'drill', 'buddy', 'play'].includes(x.mode) ? x.mode : 'case', topic: TOPIC[x.topic] ? x.topic : 'mixed', caseId: str(x.caseId, 40), caseTitle: str(x.caseTitle, 120) || 'Imported session', caseSrc: str(x.caseSrc, 80), difficulty: str(x.difficulty, 20), firm: str(x.firm, 40), hints: clamp(Number(x.hints) || 0, 0, 99),
+    mode: ['case', 'drill', 'buddy', 'play'].includes(x.mode) ? x.mode : 'case', topic: TOPIC[x.topic] ? x.topic : 'mixed', caseId: str(x.caseId, 40), caseTitle: str(x.caseTitle, 120) || 'Imported session', caseSrc: str(x.caseSrc, 80), difficulty: str(x.difficulty, 20), firm: str(x.firm, 40), hints: clamp(Number(x.hints) || 0, 0, 99), ...(x.early ? { early: 1 } : {}), ...(x.extraSec > 0 ? { extraSec: clamp(Math.round(x.extraSec), 0, 86400) } : {}),
     scores, overall: typeof x.overall === 'number' ? clamp(x.overall, 0, 10) : null, verdict: str(x.verdict, 30), summary: str(x.summary, 600), strengths: list(x.strengths, 4, 600), improvements: list(x.improvements, 4, 600), missed: list(x.missed, 5, 600), modelApproach: str(x.modelApproach, 1500), nextDrill: str(x.nextDrill, 400),
     drill: x.drill ? { correct: Number(x.drill.correct) || 0, total: Number(x.drill.total) || 0 } : null, brief: made ? GEN.brief(made, str(x.brief.difficulty, 20), str(x.brief.style, 20)) : x.brief && typeof x.brief === 'object' ? { ...normBrief({ ...x.brief, answer_logic: x.brief.answerLogic }, { topic: TOPIC[x.brief.topic] ? x.brief.topic : 'mixed', kind: x.brief.kind === 'guess' ? 'guess' : 'case', difficulty: str(x.brief.difficulty, 20), style: str(x.brief.style, 20), industry: str(x.brief.industry, 60), pat: patOf(x.brief) }) } : null,
     ...(sim ? { sim } : {}), ...(x.strong && typeof x.strong === 'object' ? { strong: Object.fromEntries(Object.entries(x.strong).filter(([i, t]) => /^\d{1,3}$/.test(i) && typeof t === 'string').slice(0, 80).map(([i, t]) => [i, t.slice(0, 1500)])) } : {}), ...(x.spoke && ['n', 'sec', 'words', 'fill', 'long'].every(k => Number.isFinite(x.spoke[k])) ? { spoke: Object.fromEntries(['n', 'sec', 'words', 'fill', 'long'].map(k => [k, clamp(x.spoke[k], 0, 1e5)])) } : {}),
@@ -1840,8 +1984,8 @@ function pasteData() {
   LS.set('cpd.deleted', LS.get('cpd.deleted', []).filter(id => !add.some(s => s.id === id)));
   for (const [k, v] of Object.entries(d.notes && typeof d.notes === 'object' ? d.notes : {})) if (/^\d{4}-\d\d-\d\d$/.test(k) && typeof v === 'string' && !Store.notes[k]) saveNote(k, v.slice(0, 2000));
   if (learned.length) { const s = new Set([...Store.learned, ...learned]); Store.learned = s; LS.set('cpd.learned', [...s]); }
-  if (learned.length || ticks) savePrefs();
-  if (chats.length) Chat.merge(chats);
+  if (learned.length || ticks) savePrefs(allTicks());
+  if (chats.length) { Chat.merge(chats); if (Account.me) Account.put(chats.map(c => 'chat-' + c.id)); }
   pushMissing(have); onDataChanged();
   openDlg(`<h2>Done</h2><p>${plural(add.length, 'session')} added${learned.length ? ' and ' + plural(learned.length, 'lesson') + ' ticked off' : ''}${ticks ? ', with your ticks from the plan and the drills' : ''}.</p><button class="btn primary" type="button" data-act="close-dlg">See my progress</button>`);
 }
@@ -1870,18 +2014,20 @@ function dismissDlg() {
 
 /* ------------------------------ the other two files ------------------------------ */
 const api = {
-  $, $$, esc, pad, dayKey, dayLabel, mmss, durLabel, plural, newId, avg, fmt1, clamp, LS, stripHtml, shuffled, copyText, num,
+  Own, $, $$, esc, pad, dayKey, dayLabel, mmss, durLabel, plural, newId, avg, fmt1, clamp, LS, stripHtml, shuffled, copyText, num,
   TOPICS, TOPIC, CASE_TOPICS, SKILLS, LESSONS, LESSON, MODS, MOCKS, MOCK, S, Store, AI, AI_OFF, DICT, IN_CLAUDE,
-  topicWord, bestPlay, completed, setCompleted, completedText, mockDone, VO, HEAR, keepVoice, hush, idle, listen, micTold, micNote: MIC_NOTE, lineOf, voiceFailed, secondVoice, stateLine, muteHtml, SAID_HERE, tickHtml, exhibitHtml, exhibitText, keep, setLearned, saveSession, remoteWrite, onDataChanged, stopSpeaking,
-  openDlg, closeDlg, confirmDlg, aiErrorText, pageContext, route, INDUSTRIES, BOOK_SCHOOLS, GEN, slugOf, keepEnd
+  topicWord, LEVELS, casesOf, onePerLevel, nextCase, caseHere, bestPlay, completed, setCompleted, completedText, mockDone, VO, HEAR, keepVoice, hush, idle, listen, micTold, micNote: MIC_NOTE, lineOf, voiceFailed, secondVoice, stateLine, muteHtml, SAID_HERE, tickHtml, exhibitHtml, exhibitText, keep, setLearned, saveSession, remoteWrite, onDataChanged, stopSpeaking,
+  openDlg, closeDlg, confirmDlg, aiErrorText, pageContext, route, INDUSTRIES, BOOK_SCHOOLS, GEN, slugOf, keepEnd,
+  ME, pillState, itemOf, tickOf, takeItems, strays, adopt, forget, sessions: () => Store.sessions, standing: () => Store.sessions.length ? Versus.short() : ''
 };
+const Account = api.Account = window.CK_ACCOUNT(api);
 const Versus = api.Versus = window.CK_VERSUS(api);
 const Views = window.CK_VIEWS(api);
 const Chat = window.CK_CHAT(api);
 
 /* ------------------------------ events ------------------------------ */
 function startRandom(diff) {
-  if (S.practice.mode === 'drill') { if (AI.state === 'off' && !IN_CLAUDE) copyText(portablePrompt(), $('#start-random')); else startDrill(S.practice.topic); return; }
+  if (S.practice.mode === 'drill') { if (Own.on) Own.show(); else startDrill(S.practice.topic); return; }
   startGenerated(diff ? { difficulty: diff } : {});
 }
 const ACTS = {
@@ -1907,7 +2053,7 @@ const ACTS = {
     const next = { ...s, sim: SIM.correct(s.sim, t.dataset.k, t.getAttribute('aria-pressed') !== 'true') }, part = simPart(next); if (!part) return;
     updateSession({ ...next, ...part }); renderScore(); $(`#score [data-act=heard][data-k="${t.dataset.k}"]`)?.focus({ preventScroll: true });
   },
-  'practise-topic'(t) { const p = S.practice; p.topic = t.dataset.topic; p.mode = TOPIC[p.topic]?.drillOnly ? 'drill' : 'case'; if (S.run && S.run.status !== 'live') S.run = null; goRoom(); },
+  'practise-topic'(t) { const p = S.practice; p.topic = t.dataset.topic; p.mode = TOPIC[p.topic]?.drillOnly ? 'drill' : 'case'; if (t.dataset.diff) $('#f-diff').value = p.difficulty = t.dataset.diff; if (S.run && S.run.status !== 'live') S.run = null; goRoom(); },
   'toggle-learned'() { setLearned(S.lesson, !Store.learned.has(S.lesson)); $('#lmeta button')?.focus({ preventScroll: true }); },
   resume() {
     const saved = LS.get('cpd.run', null); if (!saved?.run) return;
@@ -1930,13 +2076,14 @@ const ACTS = {
   'add-notes'(t) { addNotes(t.dataset.id); },
   async 'del-session'(t) { if (!(await confirmDlg('Delete this session from your progress? You can’t get it back.', 'Delete it', 'Keep it'))) return; S.scoring[t.dataset.id]?.ctl?.abort(); deleteSession(t.dataset.id); location.hash = '#progress'; },
   'close-dlg'() { closeDlg(); },
+  'case-again'() { route(); },
   'vs-match'(t) {
     S.vs.id = t.dataset.id; if (S.view !== 'progress') { S.vs.kind = 'all'; location.hash = '#progress'; return; }
     renderProgress(); $('#duel').scrollIntoView({ block: 'start' }); $('#duel').focus({ preventScroll: true });
   },
-  'vs-who'(t) { S.vs.who = t.dataset.k; renderProgress(); $(`#progress [data-act="vs-who"][data-k="${S.vs.who}"]`)?.focus({ preventScroll: true }); },
-  'vs-kind'(t) { Object.assign(S.vs, { kind: t.dataset.k, id: '', all: 0 }); renderProgress(); $(`#progress [data-act="vs-kind"][data-k="${S.vs.kind}"]`)?.focus({ preventScroll: true }); },
-  'vs-all'() { const n = $$('#progress .vst tbody tr').length; S.vs.all = 1; renderProgress(); $$('#progress .vst tbody tr')[n]?.querySelector('a')?.focus({ preventScroll: true }); },
+  'vs-who'(t) { S.vs.who = t.dataset.k; renderProgress(); $(`#prog [data-act="vs-who"][data-k="${S.vs.who}"]`)?.focus({ preventScroll: true }); },
+  'vs-kind'(t) { Object.assign(S.vs, { kind: t.dataset.k, id: '', all: 0 }); renderProgress(); $(`#prog [data-act="vs-kind"][data-k="${S.vs.kind}"]`)?.focus({ preventScroll: true }); },
+  'vs-all'() { const n = $$('#prog .vst tbody tr').length; S.vs.all = 1; renderProgress(); $$('#prog .vst tbody tr')[n]?.querySelector('a')?.focus({ preventScroll: true }); },
   coach(t) { writeCoachNote(t.dataset.day, t); },
   'copy-data'(t) { copyText(JSON.stringify({ sessions: Store.sessions, learned: [...Store.learned], notes: Store.notes, plan: LS.get('ck.plan', {}), done: LS.get('ck.done', {}), quiz: LS.get('ck.quiz', {}), chats: LS.get('ck.chats', []) }), t); },
   'open-paste'() { openPaste(); },
@@ -1958,13 +2105,13 @@ const ACTS = {
 };
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-act]'); if (!t) return;
-  const f = ACTS[t.dataset.act] || Views.acts[t.dataset.act] || Chat.acts[t.dataset.act];
+  const f = ACTS[t.dataset.act] || Views.acts[t.dataset.act] || Chat.acts[t.dataset.act] || Account.acts[t.dataset.act] || Own.acts[t.dataset.act];
   if (f) f(t, e);
 });
 $('#start-random').addEventListener('click', () => startRandom());
 $('#start-buddy').addEventListener('click', () => startGenerated({}, true));
 $('#mode-seg').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (!b || b.disabled) return; S.practice.mode = b.dataset.mode; renderModeSeg(); });
-$('#copy-prompt').addEventListener('click', e => copyText(portablePrompt(), e.currentTarget));
+
 $('#talk-seg').addEventListener('click', e => { const b = e.target.closest('button[data-talk]'); if (!b) return; Object.assign(VO.set, { talk: Number(b.dataset.talk), asked: 1 }); keepVoice(); hush(); renderHow(); });
 $('#f-voice').addEventListener('change', e => { VO.set.voice = e.target.value; keepVoice(); });
 $('#f-rate').addEventListener('change', e => { VO.set.rate = Number(e.target.value) || 1; keepVoice(); });
@@ -2038,6 +2185,9 @@ function start(data) {
   initStore();
   initAI();
   initVoice();
+  fetchCases();
+  if (location.hash === '#own-claude') Own.show();
+  if (S.view === 'hub' && location.hash.startsWith('#practice-')) Views.showCases('');
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 })();

@@ -94,7 +94,7 @@ LEARN.push({
 <div class="say"><b>Say it like this: the opening</b><p>“Just to make sure I’ve understood: our client, a low-cost European airline, has been burning cash for two to three years, and we need to find out why and fix it. Is the goal to get back to break-even, and is there a timeline? And is this happening only to us, or to our competitors too?”</p></div>
 <div class="say"><b>Say it like this: the structure</b><p>“I’ll look at this in three parts: first, whether revenue has fallen, by price, number of flights and occupancy; second, whether costs have risen, fixed and variable; and third, anything external such as competition or regulation. Since competitors aren’t affected, I suspect something specific to us, so I’ll start with revenue.”</p></div>
 <h3>The A4 sheet</h3>
-<p>The IIM A casebook recommends an A4 sheet you could hand to the interviewer. Put the problem statement and objective at the top, the structure on the left, data and calculations on the right, and insights and the recommendation at the bottom. Keep it clean enough to read at a glance. Use the scratchpad beside the practice chat the same way.</p>` },
+<p>The IIM A casebook recommends an A4 sheet you could hand to the interviewer. Put the problem statement and objective at the top, the structure on the left, data and calculations on the right, and insights and the recommendation at the bottom. Keep it clean enough to read at a glance. Keep a real sheet next to you in the live interviews here, and fill it the same way.</p>` },
     { id: "clarify", title: "Clarifying questions that matter", min: 4, topic: "fundamentals", html: `
 <p class="lead">Mistakes made here are the hardest to recover from later in the interview, a point the IIM A casebook stresses. Clarifying questions remove ambiguity, show business sense and pin down the objective. Interviewers also hold back information on purpose, to see whether you extract it.</p>
 <h3>Question bank</h3>
@@ -386,6 +386,7 @@ LEARN.push({
   lessons: [
     { id: "mock-library", title: "All written cases", min: 2, html: `
 <p class="lead">Full interviews, written like the transcripts in casebooks: the interviewer’s questions, a strong candidate’s answers, the exhibits and the maths, with coach’s notes on why each move works.</p>
+<p>There are 15 of each type: five easy, five moderate and five challenging. Below is your next one at each level.</p>
 <p><b>Play a case before you read it.</b> It stops at every one of your turns and lets you answer first. The companies are made up, and the cases were written for this site.</p>
 <div class="mocklib"></div>` },
     { id: "profitability", title: "Profitability", min: 8, topic: "profitability", html: `

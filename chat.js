@@ -2,10 +2,10 @@
 // page to page, and is kept under “Past chats”. app.js calls this once with its helpers.
 window.CK_CHAT = api => {
 'use strict';
-const { $, $$, esc, LS, newId, dayKey, dayLabel, plural, S, Store, AI, AI_OFF, IN_CLAUDE, aiErrorText, pageContext, remoteWrite, confirmDlg, copyText } = api;
+const { Own, $, $$, esc, LS, newId, dayKey, dayLabel, plural, S, Store, AI, AI_OFF, IN_CLAUDE, aiErrorText, pageContext, remoteWrite, confirmDlg, copyText } = api;
 const KEEP_CHATS = 30, KEEP_MSGS = 80, SEND_MSGS = 14;
 // A chat is { id, at, msgs: [{ r: 'u' you, 'a' Claude, 'e' a problem, 'n' a note; t: text; q: quoted text; p: page title }] }.
-let chats = LS.get('ck.chats', []), cur = null, job = null, quote = '', list = false, opener = null;
+let chats = LS.get('ck.chats', []), cur = null, job = null, quote = '', list = false, opener = null, last = null;   // last: the note under a doubt that went to your own Claude, and its address
 const box = $('#ask'), thread = $('#thread'), text = $('#ask-text'), selBtn = $('#sel-ask');
 const isOpen = () => !box.classList.contains('hide');
 const off = () => AI.state === 'off';
@@ -18,6 +18,17 @@ function save() {
   chats = [...chats.filter(c => c.id !== cur.id), cur].slice(-KEEP_CHATS); LS.set('ck.chats', chats);
   const c = cur; remoteWrite(() => Store.col.doc('chat-' + c.id).set({ kind: 'chat', id: c.id, at: c.at, msgs: c.msgs.map(m => ({ r: m.r, t: m.t, ...(m.q ? { q: m.q } : {}), ...(m.p ? { p: m.p } : {}) })) }));
 }
+const one = id => chats.find(c => c.id === id);
+// From the account: the newest version of a chat, or null if it was deleted on another device.
+function take(id, c) {
+  if (c ? one(id)?.at >= c.at : !one(id)) return;
+  if (cur?.id === id) { if (job) return; cur = c; if (!c) list = false; }
+  chats = [...chats.filter(x => x.id !== id), ...(c ? [{ id, at: c.at, msgs: c.msgs }] : [])].sort((a, b) => a.at - b.at).slice(-KEEP_CHATS); LS.set('ck.chats', chats);
+  if (c && cur?.id === id) cur = one(id);
+  if (isOpen()) draw();
+}
+// Saved in another tab.
+function reload() { chats = LS.get('ck.chats', []); if (cur && !job) cur = one(cur.id) || cur; if (isOpen() && !job) draw(); }
 function merge(remote) {
   const mine = new Map(chats.map(c => [c.id, c])), gone = new Set(LS.get('ck.chatgone', [])); let changed = false;
   for (const r of remote) {
@@ -48,7 +59,7 @@ const quoteHtml = q => q ? `<blockquote>${esc(q.length > 220 ? q.slice(0, 220).t
 function msgHtml(m, i) {
   if (m.r === 'u') return `<div class="dm u"><span class="sr">You: </span>${quoteHtml(m.q)}${esc(m.t)}</div>`;
   if (m.r === 'a') return `<div class="dm a"><span class="sr">Claude: </span>${fmt(m.t)}</div>`;
-  if (m.r === 'n') return `<p class="at">${esc(m.t)}</p>`;
+  if (m.r === 'n') return `<p class="at${Own.on ? ' sent' : ''}">${esc(m.t)}${last?.m === m && last.url ? ` <a href="${esc(last.url)}" target="_blank" rel="noopener">Open it again</a>` : ''}</p>`;
   return `<div class="dm e" role="alert"><p>${esc(m.t)}</p>${i === cur.msgs.length - 1 ? '<button class="btn small" type="button" data-act="chat-retry">Try again</button>' : ''}</div>`;
 }
 const suggest = a => `<div class="sugg">${a.map(t => `<button type="button" data-act="chat-ask">${esc(t)}</button>`).join('')}</div>`;
@@ -63,7 +74,7 @@ function draw() {
   }
   const pc = pageContext(), msgs = cur?.msgs || [];
   if (!msgs.length) {
-    thread.innerHTML = `<p style="margin:0">${off() ? IN_CLAUDE ? esc(aiErrorText({ code: 'not_granted' })) : 'This copy of CaseKraft can’t answer by itself. Write your doubt and press Copy: you get your question together with the notes from this page, ready to paste into Claude or any other AI chat.' : 'Ask anything about the page you’re on. The whole conversation stays here while you move around the site. To ask about one line, select it on the page and choose “Ask about this”.'}</p>${off() && IN_CLAUDE ? '' : suggest(pc.ask)}`;
+    thread.innerHTML = `<p style="margin:0">${off() ? IN_CLAUDE ? esc(aiErrorText({ code: 'not_granted' })) : 'Your own Claude answers. Write your doubt and press “Ask Claude”: it opens in a new tab with your question and the notes from this page, ready to send. To ask about one line, select it on the page and choose “Ask about this”.' : 'Ask anything about the page you’re on. The whole conversation stays here while you move around the site. To ask about one line, select it on the page and choose “Ask about this”.'}</p>${off() && IN_CLAUDE ? '' : suggest(pc.ask)}`;
   } else {
     let page = null, h = '';
     msgs.forEach((m, i) => { if (m.r === 'u' && m.p && m.p !== page) { page = m.p; h += `<p class="at">${esc(page)}</p>`; } h += msgHtml(m, i); });
@@ -73,7 +84,7 @@ function draw() {
 }
 function status() {
   const pc = pageContext(); $('#ask-page').textContent = pc.text ? 'About: ' + (pc.title.length > 34 ? pc.title.slice(0, 33).trim() + '…' : pc.title) : '';
-  $('#ask-send').textContent = off() && !IN_CLAUDE ? 'Copy' : 'Send'; $('#ask-send').disabled = !!job || (off() && IN_CLAUDE); $('#ask-stop').classList.toggle('hide', !job);
+  $('#ask-send').textContent = Own.on ? 'Ask Claude' : 'Send'; $('#ask-copy').classList.toggle('hide', !Own.on); $('#ask-send').disabled = !!job || (off() && IN_CLAUDE); $('#ask-stop').classList.toggle('hide', !job);
   $('#ask-quote').classList.toggle('hide', !quote); $('#ask-quote span').textContent = quote; thread.setAttribute('aria-busy', String(!!job));
 }
 const toEnd = () => { thread.scrollTop = thread.scrollHeight; };
@@ -112,16 +123,17 @@ THE PAGE THEY HAVE OPEN: ${pc.title}
 ${pc.text || '(No notes for this page.)'}
 >>>`;
 const asSent = m => `${m.p ? `[on the page “${m.p}”] ` : ''}${m.q ? `About this line: “${m.q}”\n` : ''}${m.t}`;
-async function send(t) {
-  t = String(t ?? text.value).trim(); if (!t || job) return;
+// On the public site the doubt goes to the student's own Claude. This has to happen in the press itself, or the browser won't open a tab.
+async function send(t, copy) {
+  t = String(t ?? text.value).trim(); if (!t || job) { if (!t) text.focus({ preventScroll: true }); return; }
   const pc = pageContext(), m = { r: 'u', t: t.slice(0, 3000), ...(quote ? { q: quote } : {}), ...(pc.text ? { p: pc.title } : {}) };
   if (AI.state === 'unknown') await AI.ready;
   if (off() && IN_CLAUDE) { draw(); return; }
   if (!cur) cur = { id: newId(), at: Date.now(), msgs: [] };
   text.value = ''; quote = ''; cur.msgs = cur.msgs.filter(x => x.r !== 'e'); cur.msgs.push(m);
   if (off()) {
-    const full = `I’m an MBA student preparing for consulting case interviews. Please answer my doubt in simple words, in under 150 words, with a small example if it helps.\n\nMY DOUBT\n${asSent({ ...m, p: '' })}\n\nNOTES FROM THE PAGE I’M READING (${pc.title})\n${pc.text || 'None'}`;
-    const ok = await copyText(full); cur.msgs.push({ r: 'n', t: ok ? 'Copied with the notes from this page. Paste it into any AI chat.' : 'Copy the text from the window that opened, then paste it into any AI chat.' });
+    const ask = asSent({ ...m, p: '' }), r = copy ? { text: await copyText(Own.doubt(ask, pc).full) ? 'Copied with the notes from this page. Paste it into any AI chat.' : 'Copy the text from the window that opened, then paste it into any AI chat.' } : Own.askDoubt(ask, pc);
+    const n = { r: 'n', t: r.text }; cur.msgs.push(n); last = { m: n, url: r.url };
     save(); draw(); toEnd(); return;
   }
   save(); answer(pc);
@@ -174,6 +186,7 @@ $('#ask-old').addEventListener('click', () => { list = !list; draw(); if (!list)
 $('#ask-stop').addEventListener('click', stop);
 $('#ask-unquote').addEventListener('click', () => { quote = ''; status(); text.focus({ preventScroll: true }); });
 $('#ask-form').addEventListener('submit', e => { e.preventDefault(); send(); });
+$('#ask-copy').addEventListener('click', () => send(null, true));
 text.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 const acts = {
   'chat-ask'(t) { send(t.textContent); },
@@ -187,7 +200,7 @@ const acts = {
   }
 };
 return {
-  open, close, merge, acts, fmt,
+  open, close, merge, one, take, reload, acts, fmt,
   escape() { if (!selBtn.classList.contains('hide')) selBtn.classList.add('hide'); else if (isOpen()) close(); },
   pageChanged() { selBtn.classList.add('hide'); if (isOpen()) { if (!list && !cur) draw(); else status(); } },
   aiChanged() { if (isOpen() && !list) draw(); }

@@ -5,11 +5,11 @@
 <title>CaseKraft case prep</title>
 <meta name="claude:search" content="CaseKraft is a case interview prep website for MBA students heading into consulting. Read short lessons, play written cases turn by turn, do live mock interviews out loud with an interviewer that writes a new case each time and ends with a scorecard and a recap, and train maths, guesstimates, structures and charts. It lists casebooks from top business schools, finds cases by type and firm, and has a chat for doubts on every page. Kraft paper, graph sheets and ballpoint blue.">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<meta name="description" content="Case interview prep for MBA students: 54 short lessons, live interviews you do out loud with a new case each time, 23 cases to play turn by turn, drills, a 14-day plan, and casebooks from 48 top business schools.">
+<meta name="description" content="Case interview prep for MBA students: live interviews you do out loud with a new case each time, 120 cases to play turn by turn, 54 short lessons, drills, a 14-day plan, and casebooks from 48 top business schools.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CaseKraft">
 <meta property="og:title" content="CaseKraft: case interview prep">
-<meta property="og:description" content="Live case interviews you do out loud, with a new case each time. Plus short lessons, daily drills, a 14-day plan, and casebooks from 48 top business schools.">
+<meta property="og:description" content="Live case interviews you do out loud, with a new case each time. Plus 120 cases to play, short lessons, daily drills, a 14-day plan, and casebooks from 48 top business schools.">
 <meta property="og:url" content="https://nikita-roy-123.github.io/case-prep/">
 <meta property="og:image" content="https://nikita-roy-123.github.io/case-prep/og.png">
 <meta property="og:image:width" content="1200">
@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@78..100,500..800&family=Kalam:wght@400;700&family=Public+Sans:wght@400..750&display=swap">
-<link rel="stylesheet" href="style.css?v=1226a">
+<link rel="stylesheet" href="style.css?v=1226b">
 </head>
 <body>
 <a class="skip" href="#main" data-act="skip">Skip to the content</a>
@@ -34,6 +34,7 @@
     <a href="#progress" data-v="progress">Progress</a>
   </nav>
   <span class="pill" id="store-pill" title="Where your progress is saved"><b></b><span>Loading your progress…</span></span>
+  <a class="mel hide" id="me-link" href="#account" data-v="account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="8" r="4.2"/><path d="M4 21c.6-4.4 3.8-6.6 8-6.6s7.4 2.2 8 6.6" stroke-linecap="round"/></svg><span>Sign in</span></a>
 </claude-header>
 
 <main id="main" tabindex="-1">
@@ -88,16 +89,16 @@
       <div class="row">
         <button class="btn primary" id="start-random" type="button">Start a new case</button>
         <button class="btn ghost" id="start-buddy" type="button">Get a case to run with a friend</button>
-        <button class="btn ghost hide" id="copy-prompt" type="button">Copy a prompt for an AI chat</button>
       </div>
       <p class="muted" id="gen-note" style="margin-top:14px;max-width:44em"></p>
+      <section class="ownbox hide" id="own-box" aria-label="Your own Claude"></section>
     </div>
 
     <div id="practice-run" class="hide">
       <div class="iv">
         <div class="ivbar">
           <h1 class="ttl" id="run-title">Case<small id="run-meta"></small></h1>
-          <span class="clock" id="run-clock" role="timer" aria-label="Time so far">00:00</span>
+          <span class="clock" id="run-clock" role="timer" aria-label="Time so far">00:00</span><small class="oft" id="run-of"></small>
           <button class="btn small ghost" id="run-hint" type="button"><span class="wide">Ask for a hint</span><span class="nar">Hint</span></button>
           <button class="btn small dark" id="run-end" type="button">Finish</button>
           <button class="btn small ghost" id="run-quit" type="button">Quit</button>
@@ -141,10 +142,11 @@
   <section id="v-drill" class="view hide"><div class="page" id="drill"></div></section>
   <section id="v-books" class="view hide"></section>
   <section id="v-finder" class="view hide"><div class="page" id="finder"></div></section>
-  <section id="v-progress" class="view hide"><div class="page" id="progress"></div></section>
+  <section id="v-progress" class="view hide"><div class="page" id="prog"></div></section>
   <section id="v-mock" class="view hide"><article class="page read" id="mock"></article></section>
   <section id="v-score" class="view hide"><article class="page" id="score"></article></section>
   <section id="v-recap" class="view hide"><article class="page read" id="recap"></article></section>
+  <section id="v-account" class="view hide"><div class="page" id="acct"></div></section>
 </main>
 
 <footer class="foot">
@@ -158,6 +160,7 @@
       <li><a href="#practice">Play a case</a></li><li><a href="#interview">Live interview</a></li>
       <li><a href="#maths">Maths sprint</a></li><li><a href="#guesstimates">Guesstimates</a></li>
       <li><a href="#casebooks">Casebooks</a></li><li><a href="#find-a-case">Case finder</a></li>
+      <li><a href="#progress">Your progress</a></li><li class="pub"><a href="#own-claude">Use your own Claude</a></li>
     </ul>
     <div>
       <p>The lessons, cases and drills were written for this site, and their companies are made up. Where an idea comes from a consulting club’s casebook, the lesson says so. The casebooks belong to the clubs that wrote them: this site links to them and copies none of their text.</p>
@@ -174,28 +177,31 @@
   <form class="askf" id="ask-form">
     <div class="q hide" id="ask-quote"><span></span><button type="button" id="ask-unquote" aria-label="Remove the quote">×</button></div>
     <textarea id="ask-text" rows="2" placeholder="What’s not clear?" aria-label="Your doubt"></textarea>
-    <div class="row"><small id="ask-page"></small><span class="row"><button class="btn small ghost hide" type="button" id="ask-stop">Stop</button><button class="btn small primary" type="submit" id="ask-send">Send</button></span></div>
+    <div class="row"><small id="ask-page"></small><span class="row"><button class="btn small ghost hide" type="button" id="ask-stop">Stop</button><button class="btn small ghost hide" type="button" id="ask-copy" aria-label="Copy my question with the notes from this page">Copy</button><button class="btn small primary" type="submit" id="ask-send">Send</button></span></div>
   </form>
 </section>
 <div id="dlg" class="dlg hide" role="dialog" aria-modal="true" aria-label="Message"><div class="in" id="dlg-box"></div></div>
 <noscript><p style="padding:24px 16px">CaseKraft needs JavaScript for its lessons, cases and drills. Please turn it on and reload the page.</p></noscript>
 
-<script src="learn.js?v=1226a"></script>
-<script src="mocks.js?v=1226a"></script>
-<script src="cues.js?v=1226a"></script>
-<script src="drills.js?v=1226a"></script>
-<script src="books.js?v=1226a"></script>
-<script src="cases.js?v=1226a"></script>
-<script src="gen.js?v=1226a"></script>
-<script src="gen-entry-pricing.js?v=1226a"></script>
-<script src="gen-growth-deals.js?v=1226a"></script>
-<script src="gen-ops-estimates.js?v=1226a"></script>
-<script src="sim.js?v=1226a"></script>
-<script src="voice.js?v=1226a"></script>
-<script src="fair.js?v=1226a"></script>
-<script src="versus.js?v=1226a"></script>
-<script src="views.js?v=1226a"></script>
-<script src="chat.js?v=1226a"></script>
-<script src="app.js?v=1226a"></script>
+<script src="config.js?v=1226b"></script>
+<script src="learn.js?v=1226b"></script>
+<script src="mocks.js?v=1226b"></script>
+<script src="cues.js?v=1226b"></script>
+<script src="drills.js?v=1226b"></script>
+<script src="books.js?v=1226b"></script>
+<script src="cases.js?v=1226b"></script>
+<script src="gen.js?v=1226b"></script>
+<script src="gen-entry-pricing.js?v=1226b"></script>
+<script src="gen-growth-deals.js?v=1226b"></script>
+<script src="gen-ops-estimates.js?v=1226b"></script>
+<script src="sim.js?v=1226b"></script>
+<script src="voice.js?v=1226b"></script>
+<script src="fair.js?v=1226b"></script>
+<script src="own.js?v=1226b"></script>
+<script src="account.js?v=1226b"></script>
+<script src="versus.js?v=1226b"></script>
+<script src="views.js?v=1226b"></script>
+<script src="chat.js?v=1226b"></script>
+<script src="app.js?v=1226b"></script>
 </body>
 </html>
