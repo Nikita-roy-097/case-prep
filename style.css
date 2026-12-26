@@ -902,4 +902,4 @@ button.pickt:hover{border-color:var(--ink)}
 .thread .at.sent{text-align:left;background:var(--panel);border-radius:4px;padding:10px 12px;font-size:14.5px;line-height:1.45}
 
 /* narrower than any phone: a small pane next to something else */
-@media(max-width:319px){.tabs a{padding:0 2px;font-size:13px}.topics{grid-template-columns:minmax(0,1fr)}.topics button{min-height:0;padding:11px 14px}table.t{font-size:13.5px}table.t th,table.t td{padding-right:8px}.ivbar{padding-inline:12px}.ivbar .btn{padding-inline:9px}.askbtn{padding:0 12px}.askbtn span{display:none}.crow .acts{gap:0 16px}}
+@media(max-width:319px){claude-header{gap:0 6px}.mel{padding:0 8px 0 5px}.mel span{max-width:54px}.tabs a{padding:0 2px;font-size:13px}.topics{grid-template-columns:minmax(0,1fr)}.topics button{min-height:0;padding:11px 14px}table.t{font-size:13.5px}table.t th,table.t td{padding-right:8px}.ivbar{padding-inline:12px}.ivbar .btn{padding-inline:9px}.askbtn{padding:0 12px}.askbtn span{display:none}.crow .acts{gap:0 16px}}
