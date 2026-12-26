@@ -46,9 +46,9 @@ svg{display:block}
 
 /* ---------- header: the lid of the box, with notebook dividers */
 claude-header{display:flex;align-items:flex-end;gap:0 22px;background:var(--kraft);color:var(--kraftink);padding:8px calc(max(0px,(100% - 1272px)/2) + max(16px,3vw)) 0;position:sticky;top:0;z-index:30;min-height:60px;border-bottom:1px solid var(--kraftline)}
-.brand{font:800 23px/1 var(--h);font-stretch:80%;letter-spacing:-.005em;text-decoration:none;color:inherit;display:flex;align-items:center;gap:9px;white-space:nowrap;min-height:44px}
+.brand{font:800 23px/1 var(--h);font-stretch:80%;letter-spacing:-.005em;text-decoration:none;color:inherit;display:flex;align-items:center;gap:9px;white-space:nowrap;min-height:44px;flex:none}
 .brand svg{width:26px;height:26px;flex:none}
-.tabs{display:flex;gap:2px;align-items:flex-end}
+.tabs{display:flex;gap:2px;align-items:flex-end;flex:none}
 .tabs a{color:inherit;text-decoration:none;font:650 16px/1 var(--b);padding:0 15px;min-height:46px;display:flex;align-items:center;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;margin-bottom:-1px;white-space:nowrap}
 .tabs a:hover{background:rgba(255,255,255,.2)}
 .tabs a[aria-current=page]{background:var(--bg);color:var(--ink);border-color:var(--kraftline)}
@@ -58,11 +58,15 @@ claude-header{display:flex;align-items:flex-end;gap:0 22px;background:var(--kraf
 .pill span{overflow:hidden;text-overflow:ellipsis}
 .mel{display:flex;align-items:center;gap:7px;flex:none;min-height:40px;margin-bottom:4px;padding:0 12px 0 9px;border:1.5px solid currentColor;border-radius:5px;color:inherit;font:650 15px/1 var(--b);text-decoration:none;white-space:nowrap}
 .mel svg{width:19px;height:19px}.mel:hover{background:rgba(255,255,255,.2)}.mel[aria-current=page]{background:var(--bg);color:var(--ink)}
-@media(max-width:1040px){.pill:has(+.mel:not(.hide)) span{display:none}}
+@media(max-width:1070px){.pill:has(+.mel:not(.hide)) span{display:none}}
 @media(min-width:641px) and (max-width:760px){.mel{padding:0 9px}.mel span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 @media(max-width:350px){.mel span{max-width:92px;overflow:hidden;text-overflow:ellipsis}}
+@media(min-width:641px) and (max-width:860px){claude-header:has(.mel:not(.hide)){gap:0 14px}claude-header:has(.mel:not(.hide)) .tabs a{padding-inline:9px}}
 @media(max-width:860px){.pill span{display:none}}
 @media(max-width:640px){claude-header{flex-wrap:wrap;padding:6px 12px 0;top:-50px;gap:0 10px}.brand{min-height:42px;margin-bottom:2px;font-size:21px}.pill{min-height:42px;margin-bottom:2px}.tabs{order:9;width:100%;justify-content:space-between}.tabs a{flex:1 1 auto;justify-content:center;padding:0 6px;font-size:15.5px;min-height:44px}html{scroll-padding-top:60px}}
+/* Claude puts its Comment and Share buttons at the end of this row, so there our tabs get a row of their own sooner. */
+@media(max-width:1160px){.in-claude .pill span{display:none}}
+@media(min-width:641px) and (max-width:940px){.in-claude claude-header{flex-wrap:wrap;padding-top:6px;top:-50px;gap:0 14px}.in-claude .brand,.in-claude .pill{min-height:42px;margin-bottom:2px}.in-claude .tabs{order:9;width:100%}.in-claude .running claude-header{top:0}}
 
 /* ---------- controls */
 .btn{min-height:44px;padding:9px 17px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);border-radius:4px;font-weight:650;line-height:1.25;display:inline-flex;align-items:center;gap:8px;justify-content:center;text-align:center;text-decoration:none}
@@ -313,11 +317,12 @@ sup,sub{font-size:max(13px,.76em);line-height:0}
 #hub-list section:first-child .ghead{margin-top:4px}
 .ghead h3{margin:0;font-size:22px}
 .ghead span{color:var(--muted);font-size:15px}
-.ghead .link{margin-left:auto}
+.ghead .link{margin-left:4px}
 .alldone{margin:0;border-top:1.5px solid var(--ink);padding:14px 2px;color:var(--green);font-weight:650}
-.crow{display:grid;grid-template-columns:32px minmax(0,1fr) 100px 64px 220px 160px;gap:4px 14px;align-items:center;border-bottom:1px solid var(--line);padding:7px 2px;min-height:58px}
-.bytype .crow{grid-template-columns:32px minmax(0,1fr) 64px 220px 160px}
-.crow .ms{display:contents;color:var(--muted);font-size:15px}
+/* Play and Read stand next to the title: at the right edge they'd be under the "Ask a doubt" button. */
+.crow{display:grid;grid-template-columns:32px minmax(0,1fr) 160px 100px 64px 220px;gap:4px 14px;align-items:center;border-bottom:1px solid var(--line);padding:7px 2px;min-height:58px}
+.bytype .crow{grid-template-columns:32px minmax(0,1fr) 160px 64px 220px}
+.crow .ms{display:contents;color:var(--muted);font-size:15px}.crow .ms span{order:1}
 .crow .t1{display:flex;flex-direction:column;align-items:flex-start;gap:1px}
 .cmp{color:var(--green);font-weight:650;font-size:15px;line-height:1.4}
 .crow .cmp{text-decoration:none}.crow a.cmp{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
@@ -330,10 +335,11 @@ sup,sub{font-size:max(13px,.76em);line-height:0}
 #hub-n .tick2{margin:0}
 .crow .t{font-weight:650;color:inherit;text-decoration:none}
 .crow .t:hover{text-decoration:underline}
-.crow .acts{display:flex;gap:4px 14px;justify-content:flex-end;align-items:center}
+.crow .acts{display:flex;gap:4px 18px;align-items:center}
 .crow .acts a{min-height:44px;display:inline-flex;align-items:center;font-weight:650}
 .crow .acts .rd{font-weight:500}
-@media(max-width:900px){.crow,.bytype .crow{grid-template-columns:32px minmax(0,1fr) auto;padding:12px 0}.crow .box{align-self:start;margin-top:-9px}.crow .ms{display:block;grid-column:2;font-size:14.5px;line-height:1.4}.crow .ms span+span::before{content:" · "}.crow .acts{grid-column:3;grid-row:1/span 2;flex-direction:column;align-items:flex-end;gap:0}.crow .acts a{min-height:36px}}
+#hub-list{container-type:inline-size}
+@container (max-width:900px){.crow,.bytype .crow{grid-template-columns:32px minmax(0,1fr);gap:3px 14px;padding:12px 0 5px}.crow .box{align-self:start;margin-top:-9px}.crow .ms{display:block;grid-column:2;font-size:14.5px;line-height:1.4}.crow .ms span+span::before{content:" · "}.crow .acts{grid-column:2;gap:0 24px}.crow .acts a{min-height:40px}}
 .topics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1.5px solid var(--ink);border-radius:4px;overflow:hidden;margin:18px 0 20px}
 .topics button{border:0;background:var(--bg);text-align:left;padding:13px 14px;min-height:92px;display:flex;flex-direction:column;gap:4px}
 .topics button:hover{background:var(--panel)}
@@ -614,7 +620,7 @@ button.pickt:hover{border-color:var(--ink)}
 .oldc .o b{display:block;font-weight:600}.oldc .o small{color:var(--muted);font-size:14px}
 @media(min-width:1240px){.askp{width:400px}.asking main,.asking .foot{margin-right:400px}.asking claude-header{margin-right:400px;padding-inline:calc(max(0px,(100% - 1672px)/2) + max(16px,3vw))}.asking .hero .wrap{grid-template-columns:minmax(0,1fr)}}
 /* the lesson keeps its width, and you keep your place, while the chat is open */
-@media(min-width:1240px) and (max-width:1599px){.asking .learn{grid-template-columns:minmax(0,1fr)}.asking .side{display:none}}
+@media(min-width:1240px) and (max-width:1599px){.asking .learn{grid-template-columns:minmax(0,1fr)}.asking .side{display:none}.asking .pill span{display:none}.asking claude-header{gap:0 10px}.asking .tabs a{padding-inline:8px}}
 @media(max-width:640px){.askp{width:100vw;border-left:0}.askp header{padding:6px 4px 6px 16px;gap:0}.askp header h2{font-size:20px}.askp header button{padding:0 8px}.askbtn{right:12px;bottom:12px;min-height:48px;padding:0 16px 0 13px}}
 .nar{display:none}
 @media(max-width:640px){.askbtn .wide,.ivbar .wide,.cue .wide,.tbtns .wide{display:none}.ivbar .nar{display:inline}}
