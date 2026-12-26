@@ -12,11 +12,11 @@ LEARN.push({
 <p class="lead">Learn one idea, use it in a case, look at what went wrong, repeat. Everything here is built around that loop.</p>
 <ol class="steps">
 <li><b><a href="#learn">Learn.</a></b> Short lessons on running a case, business basics, every case type, guesstimates, maths and industries. Most end with a two-question check.</li>
-<li><b><a href="#practice">Practice.</a></b> Play a written case: it stops at each of your turns, you answer, then you compare with a strong answer. Or do a live interview, where Claude writes a new case, plays the interviewer and pushes back. Four short drills train one skill at a time: maths, guesstimates, structures and charts.</li>
+<li><b><a href="#practice">Practice.</a></b> Play a written case: it stops at each of your turns, you answer, then you compare with a strong answer. Or do a live interview: you get a new case, talk to the interviewer out loud, and it pushes back. Four short drills train one skill at a time: maths, guesstimates, structures and charts.</li>
 <li><b>The end of an interview.</b> Nothing jumps away from you. You’ll see “End of interview”, with the whole conversation still on screen. Open your scorecard and detailed result when you’re ready, or read the recap first.</li>
 <li><b>Recap.</b> Every finished interview has one: each question, your answer, and a coach’s comment or a strong answer to compare with.</li>
 <li><b><a href="#casebooks">Casebooks.</a></b> Where to find the casebooks of top schools around the world, and a <a href="#find-a-case">case finder</a> for 12 Indian ones, by type, sector, level and firm.</li>
-<li><b><a href="#progress">Progress.</a></b> Every session by day: what improved, what to fix next, and your strongest and weakest skills.</li>
+<li><b><a href="#progress">Progress.</a></b> You versus you. Every session is a match against your last one, skill by skill, with your strong and weak spots and the score to beat next.</li>
 </ol>
 <div class="tip"><b>Got a doubt?</b> Press “Ask a doubt” at the bottom right of any page. It knows which page you’re on, and the whole conversation stays there, so you can ask a follow-up. You can also select a sentence and press “Ask about this”.</div>
 <h3>The seven skills you are scored on</h3>

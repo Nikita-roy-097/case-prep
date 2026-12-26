@@ -121,7 +121,9 @@ ${drill ? '' : `CASE NOTES (the data is reliable; the maths shows one route)
 ${str(notes, 20000)}
 >>>
 
-`}THE CONVERSATION
+`}${run.talk ? `The candidate's answers were spoken and turned into text by a machine, so a figure can be misheard (fifteen for fifty, eighteen for eighty). If that would explain the difference, the reply asks "Did you say …?" instead of calling it wrong.
+
+` : ''}THE CONVERSATION
 <<<
 ${talk}
 >>>${d ? `

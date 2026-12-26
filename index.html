@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>CaseKraft case prep</title>
-<meta name="claude:search" content="CaseKraft is a case interview prep website for MBA students heading into consulting. Read short lessons, play written cases turn by turn, do live mock interviews with an AI interviewer that end with a scorecard and a recap, and train maths, guesstimates, structures and charts. It lists casebooks from top business schools, finds cases by type and firm, and has a chat for doubts on every page. Kraft paper, graph sheets and ballpoint blue.">
+<meta name="claude:search" content="CaseKraft is a case interview prep website for MBA students heading into consulting. Read short lessons, play written cases turn by turn, do live mock interviews out loud with an interviewer that writes a new case each time and ends with a scorecard and a recap, and train maths, guesstimates, structures and charts. It lists casebooks from top business schools, finds cases by type and firm, and has a chat for doubts on every page. Kraft paper, graph sheets and ballpoint blue.">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<meta name="description" content="Case interview prep for MBA students: 54 short lessons, 23 cases you play turn by turn, drills for maths, guesstimates, structures and charts, a 14-day plan, and casebooks from 48 top business schools.">
+<meta name="description" content="Case interview prep for MBA students: 54 short lessons, live interviews you do out loud with a new case each time, 23 cases to play turn by turn, drills, a 14-day plan, and casebooks from 48 top business schools.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CaseKraft">
 <meta property="og:title" content="CaseKraft: case interview prep">
-<meta property="og:description" content="Short lessons, cases you play turn by turn, daily drills, a 14-day plan, and casebooks from 48 top business schools.">
+<meta property="og:description" content="Live case interviews you do out loud, with a new case each time. Plus short lessons, daily drills, a 14-day plan, and casebooks from 48 top business schools.">
 <meta property="og:url" content="https://nikita-roy-123.github.io/case-prep/">
 <meta property="og:image" content="https://nikita-roy-123.github.io/case-prep/og.png">
 <meta property="og:image:width" content="1200">
@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@78..100,500..800&family=Kalam:wght@400;700&family=Public+Sans:wght@400..750&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=1226a">
 </head>
 <body>
 <a class="skip" href="#main" data-act="skip">Skip to the content</a>
@@ -67,49 +67,70 @@
         </div>
         <label class="f">Level<select id="f-diff"><option value="">Any</option><option>Easy</option><option>Moderate</option><option>Challenging</option></select></label>
         <label class="f">Industry<select id="f-ind"><option value="">Any industry</option></select></label>
+        <label class="f">Like the cases of<select id="f-school"><option value="">Any school</option></select></label>
         <label class="f">Style<select id="f-style"><option value="">Mixed</option><option value="candidate">Candidate-led</option><option value="interviewer">Interviewer-led, like McKinsey</option></select></label>
-        <label class="f">Interviewer<select id="f-speed"><option value="default">Standard</option><option value="complex">Thorough, but slower</option></select></label>
+        <label class="f">Interviewer<select id="f-speed"><option value="default">Claude</option><option value="complex">Claude, thorough but slower</option><option value="sim">Built in, works without Claude</option></select></label>
       </div>
+      <fieldset class="how hide" id="how-set">
+        <legend>How do you want to do it?</legend>
+        <div class="ctl">
+          <div class="seg" role="group" aria-label="Talk or type" id="talk-seg">
+            <button type="button" data-talk="1" aria-pressed="true">Talk</button>
+            <button type="button" data-talk="0" aria-pressed="false">Type</button>
+          </div>
+          <label class="f vo">Interviewer’s voice<select id="f-voice"></select></label>
+          <label class="f vo">Speed<select id="f-rate"><option value="0.85">Slower</option><option value="1">Normal</option><option value="1.2">Faster</option></select></label>
+          <button class="btn ghost vo" type="button" id="hear" data-act="hear">Hear it</button>
+        </div>
+        <label class="tick2 au"><input type="checkbox" id="f-auto">Open the microphone by itself when it’s my turn</label>
+        <p id="how-note"></p>
+      </fieldset>
       <div class="row">
         <button class="btn primary" id="start-random" type="button">Start a new case</button>
         <button class="btn ghost" id="start-buddy" type="button">Get a case to run with a friend</button>
+        <button class="btn ghost hide" id="copy-prompt" type="button">Copy a prompt for an AI chat</button>
       </div>
-      <p class="muted" id="gen-note" style="margin-top:14px;max-width:44em">Leave a choice on “Any” for a surprise. The case, its data and a model solution are written before you start, so no two interviews are the same. If the interviewer questions a sum and you’re still sure of it, press “I think I’m right” and it is worked out again from scratch.</p>
+      <p class="muted" id="gen-note" style="margin-top:14px;max-width:44em"></p>
     </div>
 
     <div id="practice-run" class="hide">
       <div class="iv">
-        <div class="ivmain">
-          <div class="ivbar">
-            <h1 class="ttl" id="run-title">Case<small id="run-meta"></small></h1>
-            <span class="clock" id="run-clock" role="timer" aria-label="Time so far">00:00</span>
-            <button class="btn small ghost padbtn" type="button" data-act="pad" aria-pressed="false">Scratchpad</button>
-            <button class="btn small ghost" id="run-hint" type="button"><span class="wide">Ask for a hint</span><span class="nar">Hint</span></button>
-            <button class="btn small dark" id="run-end" type="button">Finish</button>
-            <button class="btn small ghost" id="run-quit" type="button">Quit</button>
-            <button class="btn small ghost hide" id="run-ask" type="button" data-act="ask">Ask a doubt</button>
-          </div>
-          <div class="chat" id="chat" role="log" aria-live="polite" aria-label="Interview" tabindex="0"></div>
+        <div class="ivbar">
+          <h1 class="ttl" id="run-title">Case<small id="run-meta"></small></h1>
+          <span class="clock" id="run-clock" role="timer" aria-label="Time so far">00:00</span>
+          <button class="btn small ghost" id="run-hint" type="button"><span class="wide">Ask for a hint</span><span class="nar">Hint</span></button>
+          <button class="btn small dark" id="run-end" type="button">Finish</button>
+          <button class="btn small ghost" id="run-quit" type="button">Quit</button>
+          <button class="btn small ghost hide" id="run-ask" type="button" data-act="ask">Ask a doubt</button>
+        </div>
+        <div class="chat" id="chat" role="log" aria-live="polite" aria-label="Interview" tabindex="0"></div>
+        <div class="ivside">
           <form class="composer" id="composer">
+            <div class="tbar">
+              <span class="tstate" id="talk-state" role="status"></span>
+              <span class="tbtns" id="talk-bar">
+                <button class="btn small ghost" id="say-again" type="button" data-act="say-again">Repeat</button>
+                <button class="btn small ghost" id="voice-on" type="button" data-act="voice-on">Mute<span class="wide"> the voice</span></button>
+                <button class="btn small ghost" id="talk-off" type="button" data-act="talk-mode" data-k="0">Type<span class="wide"> instead</span></button>
+              </span>
+            </div>
             <textarea id="answer" rows="2" placeholder="Answer as you would out loud. Enter sends, Shift+Enter starts a new line." aria-label="Your answer"></textarea>
             <div class="acts">
-              <button class="btn ghost mic" type="button" data-act="speak" data-for="#answer" aria-pressed="false">Speak</button>
-              <button class="btn ghost hide" id="stop-gen" type="button">Stop</button>
+              <button class="btn dark talkbtn hide" id="talk" type="button" data-act="talk"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-14 0M12 18v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Talk</span></button>
+              <button class="btn ghost hide" id="talk-edit" type="button" data-act="talk-edit">Edit first</button>
               <button class="btn primary" id="send" type="submit">Send</button>
+              <button class="btn ghost hide" id="talk-on" type="button" data-act="talk-mode" data-k="1">Talk instead</button>
+              <button class="btn ghost hide" id="stop-gen" type="button">Stop</button>
             </div>
           </form>
           <section class="over2 hide" id="run-over" aria-label="The interview is over">
             <h2 tabindex="-1"></h2>
             <p id="over-what"></p>
             <p class="state" id="over-state" role="status"></p>
+            <div id="over-vs"></div>
             <div class="row" id="over-row"></div>
           </section>
         </div>
-        <aside class="ivside" aria-label="Scratchpad">
-          <h3>Scratchpad</h3>
-          <p class="note">Your sheet of paper. The interviewer can’t see it.</p>
-          <textarea id="scratch" aria-label="Scratchpad" placeholder="Goal&#10;&#10;Structure&#10;&#10;Numbers&#10;&#10;What I’d recommend"></textarea>
-        </aside>
       </div>
     </div>
 
@@ -159,15 +180,22 @@
 <div id="dlg" class="dlg hide" role="dialog" aria-modal="true" aria-label="Message"><div class="in" id="dlg-box"></div></div>
 <noscript><p style="padding:24px 16px">CaseKraft needs JavaScript for its lessons, cases and drills. Please turn it on and reload the page.</p></noscript>
 
-<script src="learn.js"></script>
-<script src="mocks.js"></script>
-<script src="cues.js"></script>
-<script src="drills.js"></script>
-<script src="books.js"></script>
-<script src="cases.js"></script>
-<script src="fair.js"></script>
-<script src="views.js"></script>
-<script src="chat.js"></script>
-<script src="app.js"></script>
+<script src="learn.js?v=1226a"></script>
+<script src="mocks.js?v=1226a"></script>
+<script src="cues.js?v=1226a"></script>
+<script src="drills.js?v=1226a"></script>
+<script src="books.js?v=1226a"></script>
+<script src="cases.js?v=1226a"></script>
+<script src="gen.js?v=1226a"></script>
+<script src="gen-entry-pricing.js?v=1226a"></script>
+<script src="gen-growth-deals.js?v=1226a"></script>
+<script src="gen-ops-estimates.js?v=1226a"></script>
+<script src="sim.js?v=1226a"></script>
+<script src="voice.js?v=1226a"></script>
+<script src="fair.js?v=1226a"></script>
+<script src="versus.js?v=1226a"></script>
+<script src="views.js?v=1226a"></script>
+<script src="chat.js?v=1226a"></script>
+<script src="app.js?v=1226a"></script>
 </body>
 </html>

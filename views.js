@@ -2,7 +2,7 @@
 // app.js calls this once with its helpers and then uses what comes back.
 window.CK_VIEWS = api => {
 'use strict';
-const { $, $$, esc, dayKey, mmss, durLabel, plural, newId, avg, fmt1, clamp, LS, shuffled, TOPIC, CASE_TOPICS, TOPICS, SKILLS, LESSON, MOCKS, MOCK, S, Store, AI, IN_CLAUDE, topicWord, bestPlay, tickHtml, exhibitHtml, exhibitText, keep, setLearned, saveSession, stopSpeaking } = api;
+const { $, $$, esc, dayKey, mmss, durLabel, plural, newId, avg, fmt1, clamp, LS, shuffled, TOPIC, CASE_TOPICS, TOPICS, SKILLS, LESSON, MOCKS, MOCK, S, Store, AI, IN_CLAUDE, topicWord, bestPlay, completed, setCompleted, completedText, VO, DICT, tickHtml, exhibitHtml, exhibitText, keep, setLearned, saveSession, stopSpeaking, BOOK_SCHOOLS } = api;
 const CASES = window.CASES || [], BOOKS = window.BOOKS || {}, SCHOOLS = window.SCHOOLS || [], REGIONS = window.REGIONS || [];
 const STRUCT = window.STRUCT || [], EXHIBITS = window.EXHIBITS || [], GUESS = window.GUESS || [], PLAN = window.PLAN || [], CUES = window.CUES || {};
 const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
@@ -14,7 +14,7 @@ const rupees = u => u.startsWith('₹'), afterNum = u => (rupees(u) ? u.slice(1)
 const withUnit = (n, u) => (rupees(u) ? '₹' : '') + n + (u === '%' ? '%' : afterNum(u) && ' ' + afterNum(u));
 const numField = (u, input) => `<span class="nf${rupees(u) ? ' rs' : ''}">${input}</span>${afterNum(u) ? `<span class="u">${esc(afterNum(u))}</span>` : ''}`;
 const toNum = v => { const t = String(v ?? '').replace(/[,\s₹%]/g, '').replace('−', '-'); return t === '' ? NaN : Number(t); };
-const slug = s => s.normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const slug = api.slugOf;
 const done = k => LS.get('ck.done', {})[k];
 const LEVEL = { E: 'Easy', M: 'Moderate', C: 'Challenging' };
 const SECTOR = { T: 'Travel and transport', A: 'Autos', B: 'Banking and insurance', C: 'Consumer goods', R: 'Retail, food and e-commerce', H: 'Health', E: 'Energy', I: 'Industrials and materials', X: 'Tech and telecom', M: 'Media, sport and leisure', P: 'Public sector and education', O: 'Other' };
@@ -29,7 +29,7 @@ addEventListener('hashchange', () => { if (planDay != null && dayDone(planDay)) 
 const PAGE_WORD = { structures: 'Drill', exhibits: 'Drill', guesstimates: 'Drill', maths: 'Drill', interview: 'Live', progress: 'Review', 'find-a-case': 'Casebook' };
 function task(d, i) {
   const [k, a, b] = PLAN[d].x[i], tick = LS.get('ck.plan', {})[d + '-' + i];
-  const auto = k === 'l' ? Store.learned.has(a) : k === 'p' ? !!bestPlay(a) : false;
+  const auto = k === 'l' ? Store.learned.has(a) : k === 'p' ? completed(a) : false;
   return {
     done: tick != null ? !!tick : auto, kind: k,
     href: k === 'l' ? '#lesson-' + a : k === 'p' ? '#play-' + a : k === 'r' ? '#' + a : '',
@@ -119,7 +119,7 @@ function home() {
   const set = todaySet();
   $('#v-home').innerHTML = `<div class="hero"><div class="wrap"><div>
     <h1>Get good at case interviews</h1>
-    <p>Short lessons, cases you play turn by turn, drills for every day, and the casebooks of ${SCHOOLS.length} top business schools.</p>
+    <p>Live interviews you do out loud, with a new case each time. Short lessons, drills for every day, and the casebooks of ${SCHOOLS.length} top business schools.</p>
     <div class="row">${next ? `<a class="btn primary" href="${esc(next.t.href)}">${started ? `Go on with day ${next.d + 1}` : 'Start the 14-day plan'}</a>` : '<a class="btn primary" href="#interview">Do a live interview</a>'}<a class="btn" href="#practice">Play a case</a></div>
     ${started ? `<p style="font-size:16px;margin:14px 0 0">Next: ${esc(next.t.text)}</p>` : ''}
   </div><div class="sheetbox">${CLIP}<div class="sheet" id="hero-sheet">${heroHtml()}</div>${PEN}</div></div></div>
@@ -132,49 +132,63 @@ function home() {
 }
 
 /* ------------------------------------------------------------------ practice */
-const H = { topic: '', level: '' };
+const H = { topic: '', level: '', hide: false };
 const MINI = '<svg width="92" height="44" viewBox="0 0 92 44" aria-hidden="true"><path d="M3 2v39h87" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M14 40V25M31 40V18M48 40V12M65 40V21M82 40V31" stroke="currentColor" stroke-width="8"/></svg>';
 function hub() {
   const saved = LS.get('cpd.run', null), live = S.run?.status === 'live';
   const nS = STRUCT.filter(s => done('s-' + s.id) != null).length, nX = EXHIBITS.filter(s => done('x-' + s.id) != null).length, nG = GUESS.filter(s => done('g-' + s.id) != null).length;
   const best = Store.sessions.filter(s => s.caseId === 'maths').sort((a, b) => b.overall - a.overall)[0];
-  const copy = AI.state === 'off' && !IN_CLAUDE;
+  const own = AI.state === 'off';
   $('#hub').innerHTML = `<h1>Practice</h1>
   <div class="hub"><div class="live"><h2>Live interview</h2>
-    <p>${copy ? 'Get a prompt that turns any AI chat into your interviewer. It writes a new case, answers only what you ask, and scores you at the end.' : 'Claude writes a new case, answers only what you ask, checks your maths and pushes back. You get a scorecard and a recap at the end.'}</p>
+    <p>The interviewer speaks and you answer out loud, or you both type. ${own ? 'Every case is new' : 'Claude writes a new case each time'}, of a kind that comes up in the casebooks of ${BOOK_SCHOOLS.size} top schools. It answers only what you ask, checks your sums, and gives you a scorecard and a recap at the end.</p>
     <div class="talk" aria-hidden="true"><span class="i">Profit fell 25% this year, but the number of members didn’t. Where would you start?</span><span class="c">Is it all 40 gyms, or only some of them?</span><span class="i">Good question. It’s the 12 newest ones.</span></div>
-    <div class="row">${live ? '<a class="btn primary" href="#interview">Go back to your interview</a>' : saved?.run?.status === 'live' && Date.now() - saved.at < 12 * 36e5 ? `<button class="btn primary" type="button" data-act="resume">Go on with “${esc(saved.run.title)}”</button><a class="btn" href="#interview">Set up a new one</a>` : `<a class="btn primary" href="#interview">${copy ? 'Get the interviewer prompt' : 'Set up an interview'}</a>`}</div></div>
+    <div class="row">${live ? '<a class="btn primary" href="#interview">Go back to your interview</a>' : saved?.run?.status === 'live' && Date.now() - saved.at < 12 * 36e5 ? `<button class="btn primary" type="button" data-act="resume">Go on with “${esc(saved.run.title)}”</button><a class="btn" href="#interview">Set up a new one</a>` : `<a class="btn primary" href="#interview">Set up an interview</a>`}</div></div>
   <div class="tiles">
     <a class="tile" href="#maths"><b>Maths sprint</b><span>${best ? `Ten questions. Your best is ${best.drill?.correct ?? '–'} right.` : 'Ten questions, no calculator.'}</span><div class="pic">15% of ₹2,400 crore = ?</div></a>
     <a class="tile" href="#guesstimates"><b>Guesstimates</b><span>${nG ? `${nG} of ${GUESS.length} done.` : 'Work it out, then compare with ours.'}</span><div class="pic">How many balls fit in an auto-rickshaw?</div></a>
     <a class="tile" href="#structures"><b>Structures</b><span>${nS ? `${nS} of ${STRUCT.length} done.` : 'Three issue trees. Pick the best.'}</span><div class="pic">Profit → revenue, costs … or?</div></a>
     <a class="tile" href="#exhibits"><b>Charts</b><span>${nX ? `${nX} of ${EXHIBITS.length} done.` : 'Say what matters in one line.'}</span><div class="pic">${MINI}</div></a>
   </div></div>
-  <div class="headrow" style="margin-bottom:14px"><div><h2>Cases to play</h2><p style="max-width:44em">You’re the candidate. Answer each question, see what a strong answer sounds like, and rate yourself. Every case ends with a scorecard and a recap.</p></div><label class="f">Level<select id="hub-level"><option value="">Any</option>${Object.values(LEVEL).map(l => `<option${H.level === l ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+  <div class="headrow" style="margin-bottom:14px"><div><h2>Cases to play</h2><p style="max-width:44em">You’re the candidate. Answer each question out loud or by typing, hear or read a strong answer, and rate yourself. Every case ends with a scorecard and a recap.</p></div><label class="f">Level<select id="hub-level"><option value="">Any</option>${Object.values(LEVEL).map(l => `<option${H.level === l ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
   <div class="filters"><div class="chips scroll" role="group" aria-label="Type of case">${[['', 'All types'], ...CASE_TOPICS.map(t => [t, TOPIC[t].name])].map(([k, n]) => `<button type="button" data-act="hub-topic" data-k="${k}" aria-pressed="${H.topic === k}">${esc(n)}</button>`).join('')}</div></div>
+  <div class="hubbar"><div id="hub-talk"></div><div id="hub-n"></div></div>
   <div id="hub-list"></div>`;
-  hubList();
+  hubTalk(); hubList();
+}
+// Talk or type in the written cases: the same choice as in the live interviews.
+function hubTalk() {
+  const box = $('#hub-talk'); if (!box) return; const m = VO.mouth, ear = DICT.d, on = talks();
+  const html = !m && !ear ? (VO.known ? `<p>${IN_CLAUDE ? 'You read and type here. To talk, open this page in Chrome, Edge or the Claude desktop app.' : 'This browser can’t speak or listen, so you read and type. To talk, open this page in Chrome, Edge or Safari.'}</p>` : '')
+    : `<span id="ht-l">How you answer</span><div class="seg" role="group" aria-labelledby="ht-l">${[[1, ear ? 'Talk' : 'Listen and type'], [0, ear ? 'Type' : 'Read and type']].map(([k, w]) => `<button type="button" data-act="hub-talk" data-k="${k}" aria-pressed="${on === !!k}">${w}</button>`).join('')}</div>
+    <p>${on ? `${m ? 'You hear the interviewer and the strong answers' : 'The interviewer’s lines appear as text'}${ear ? ', and you answer out loud' : ''}.` : 'You read and type.'}${on && m ? ' <a href="#interview">Voice and speed</a>' : ''}</p>`;
+  if (box.dataset.now === html) return;
+  const k = box.contains(document.activeElement) ? document.activeElement.dataset.k : null; box.dataset.now = html; box.innerHTML = html;
+  if (k != null) $(`[data-act="hub-talk"][data-k="${k}"]`, box)?.focus({ preventScroll: true });
 }
 function hubList() {
-  const ms = MOCKS.filter(m => (!H.topic || m.topic === H.topic) && (!H.level || m.difficulty === H.level)), part = LS.get('ck.play', {});
+  const fits = MOCKS.filter(m => (!H.topic || m.topic === H.topic) && (!H.level || m.difficulty === H.level)), ready = fits.filter(m => completed(m.id)).length, ms = fits.filter(m => !H.hide || !completed(m.id)), part = LS.get('ck.play', {});
+  $('#hub-n').innerHTML = fits.length ? `<span role="status"><b>${ready} of ${fits.length}</b> completed</span>${ready || H.hide ? `<label class="tick2"><input type="checkbox" id="hub-hide"${H.hide ? ' checked' : ''}>Hide completed</label>` : ''}` : '';
   $('#hub-list').innerHTML = ms.length ? `<ul class="clist">${ms.map(m => {
-    const b = bestPlay(m.id), going = part[m.id]?.turns?.length;
-    return `<li class="crow">${tickHtml(!!b)}<a class="t" href="#play-${esc(m.id)}">${esc(m.title)}</a><span class="m">${esc(TOPIC[m.topic].name)}</span><span class="m m2">${esc(m.difficulty)}</span><span class="m m2">${m.minutes} min</span><span class="acts">${b ? `<a class="rd" href="#score-${esc(b.id)}" aria-label="Your best score for ${esc(m.title)}: ${fmt1(b.overall)}">${fmt1(b.overall)}</a>` : ''}<a class="rd" href="#mock-${esc(m.id)}" aria-label="Read ${esc(m.title)}">Read</a><a href="#play-${esc(m.id)}" aria-label="Play ${esc(m.title)}">${going ? 'Go on' : 'Play'}</a></span></li>`;
-  }).join('')}</ul>` : '<p class="empty">No written case like that. A live interview can give you one.</p>';
+    const on = completed(m.id), b = bestPlay(m.id), t = part[m.id]?.turns || [], all = (CUES[m.id] || []).filter(Boolean).length, left = t.length && t.length === all && t[all - 1].r == null;
+    const how = t.length ? `<span class="part">${left ? 'Rate your last answer to finish it' : `${t.length} of ${all} answers given`}</span>` : '';
+    return `<li class="crow${on ? ' did' : ''}"><button class="box" type="button" data-act="case-done" data-id="${esc(m.id)}" aria-pressed="${on}" aria-label="Completed: ${esc(m.title)}"></button><div class="t1"><a class="t" href="#play-${esc(m.id)}">${esc(m.title)}</a>${on ? (b ? `<a class="cmp" href="#score-${esc(b.id)}">${esc(completedText(m.id))}</a>` : `<span class="cmp">${esc(completedText(m.id))}</span>`) : ''}${how}</div><span class="m">${esc(TOPIC[m.topic].name)}</span><span class="m m2">${esc(m.difficulty)}</span><span class="m m2">${m.minutes} min</span><span class="acts"><a class="rd" href="#mock-${esc(m.id)}" aria-label="Read ${esc(m.title)}">Read</a><a href="#play-${esc(m.id)}"${on && !t.length ? ` data-act="play-again" data-id="${esc(m.id)}"` : ''} aria-label="${t.length ? 'Go on with' : on ? 'Play again:' : 'Play'} ${esc(m.title)}">${t.length ? 'Go on' : on ? 'Play again' : 'Play'}</a></span></li>`;
+  }).join('')}</ul>` : `<p class="empty">${fits.length ? 'You’ve completed all of these.' : 'No written case like that. A live interview can give you one.'}</p>`;
 }
 
 /* ------------------------------------------------------------------ played cases */
 // P is the case on the screen: turns holds your answers so far; pos and k point into its conversation and its cues.
+// pan is what the panel is for: 'how' (talk or type?), 'cue' (your turn), 'rate' or 'over'. say holds the lines that still have to be read out.
 let P = null, playClock = null, playLast = 0;
+const canTalk = () => !!(VO.mouth || DICT.d), talks = () => !!VO.set.talk && canTalk();
 function play(id) {
   const m = MOCK[id], saved = LS.get('ck.play', {})[id] || {};
   if (P?.id !== id) P = { id, m, cues: CUES[id] || [], turns: saved.turns || [], sec: saved.sec || 0, scratch: saved.scratch || '', draft: saved.draft || '', at: saved.at || Date.now(), over: null };
-  $('#v-play').innerHTML = `<div class="iv"><div class="ivmain"><div class="ivbar"><h1 class="ttl">${esc(m.title)}<small>${esc([TOPIC[m.topic].name, m.difficulty, 'about ' + m.minutes + ' min'].join(' · '))}</small></h1><span class="clock" id="pclock" role="timer" aria-label="Time so far"></span><button class="btn small ghost padbtn" type="button" data-act="pad" aria-pressed="false">Scratchpad</button><button class="btn small ghost" type="button" data-act="ask">Ask a doubt</button><a class="btn small ghost" href="#practice">Leave</a></div>
-  <div class="chat" id="pchat" role="log" aria-live="polite" aria-label="Interview" tabindex="0"></div><div id="pfoot"></div></div>
-  <aside class="ivside" aria-label="Scratchpad"><h3>Scratchpad</h3><p class="note">Your sheet of paper. It’s saved with the recap.</p><textarea id="pscratch" aria-label="Scratchpad"></textarea></aside></div>`;
-  $('#pscratch').value = P.scratch; $('#pscratch').placeholder = 'Goal\n\nStructure\n\nNumbers\n\nWhat I’d recommend';
-  P.pos = 0; P.k = 0; P.n = 0; P.shown = [];
-  $('#pchat').innerHTML = `<div class="msg sys">${m.topic === 'guesstimate' ? 'You’ll get a question to estimate.' : 'You’re the candidate.'} Answer first, then compare. ${P.turns.length ? 'You’re back where you left off.' : ''}</div>` + bubble('i', 'Interviewer', m.prompt);
+  $('#v-play').innerHTML = `<div class="iv"><div class="ivbar"><h1 class="ttl">${esc(m.title)}<small>${esc([TOPIC[m.topic].name, m.difficulty, 'about ' + m.minutes + ' min'].join(' · '))}</small></h1><span class="clock" id="pclock" role="timer" aria-label="Time so far"></span><button class="btn small ghost" type="button" data-act="ask">Ask a doubt</button><a class="btn small ghost" href="#practice">Leave</a></div>
+  <div class="chat" id="pchat" role="log" aria-live="polite" aria-label="Interview" tabindex="0"></div><div class="ivside" id="pfoot"></div></div>`;
+  api.keepEnd($('#pchat')); Object.assign(P, { pos: 0, k: 0, n: 0, shown: [], say: [{ t: m.prompt, at: 'p' }], last: [], v: 'yours', read: false });
+  for (const e of ['wheel', 'touchmove']) $('#pchat').addEventListener(e, () => { if (P) P.hand = 1; }, { passive: true });
+  $('#pchat').innerHTML = `<div class="msg sys">${m.topic === 'guesstimate' ? 'You’ll get a question to estimate.' : 'You’re the candidate.'} Answer first, then compare. ${P.over ? 'You’ve finished this one.' : P.turns.length ? 'You’re back where you left off.' : completed(id) ? `You’ve done this one before: ${completedText(id).replace(/^C/, 'c')}.` : ''}</div>` + bubble('i', 'Interviewer', m.prompt, 'p');
   walk();
   clearInterval(playClock); playLast = Date.now();
   playClock = setInterval(tickPlay, 1000); tickPlay();
@@ -191,84 +205,178 @@ function savePlay() {
   LS.set('ck.play', all);
 }
 function leavePlay() {
-  clearInterval(playClock); stopSpeaking(); if (!P) return;
-  P.scratch = $('#pscratch')?.value ?? P.scratch; P.draft = $('#cue-a')?.value || ''; savePlay();
+  clearInterval(playClock); api.hush(); stopSpeaking(); if (!P) return;
+  P.draft = $('#cue-a')?.value || ''; savePlay();
 }
-const bubble = (cls, who, text) => `<div class="msg ${cls}"><span class="who">${esc(who)}</span><span>${esc(text)}</span></div>`;
-// Adds to the conversation and scrolls so that the first new line is at the top.
+const bubble = (cls, who, text, at) => `<div class="msg ${cls}"${at != null ? ` data-at="${at}"` : ''}><span class="who">${esc(who)}</span><span class="say1">${esc(text)}</span>${cls === 'strong' ? api.HEAR : ''}</div>`;
+// Adds to the conversation and scrolls so that the first new line is at the top. Show the panel for your turn first: it takes some of the height.
 function say(html) {
   const c = $('#pchat'), from = c.children.length; c.insertAdjacentHTML('beforeend', html);
   const first = c.children[from]; if (first) c.scrollTop = first.offsetTop - c.offsetTop - 14;
+  // Almost all of the question, or of everything new, fits: show it to the end.
+  for (const e of [$$('#pchat .msg.i').pop(), c.lastElementChild]) { const under = e ? e.offsetTop + e.offsetHeight - c.offsetTop - c.scrollTop - c.clientHeight : 0; if (under > 0 && under < 32) c.scrollTop += under + 8; }
+  c.was = c.clientHeight;
+}
+// On a phone the new lines often don't fit. The conversation goes along with the voice, unless you have scrolled it yourself.
+function follow(at) {
+  const c = $('#pchat'), e = at != null && !P.hand && $(`[data-at="${at}"]`, c); if (!e) return;
+  const x = e.nextElementSibling, end = x?.matches('.exhibit') ? x : e, top = e.offsetTop - c.offsetTop;
+  if (top < c.scrollTop || end.offsetTop + end.offsetHeight - c.offsetTop > c.scrollTop + c.clientHeight) c.scrollTo({ top: top - 14, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 function turnHtml(turn, cue, strong) {
   const ch = cue[2];
   const mine = turn.skip ? 'You asked to see the answer.' : [turn.t, turn.n != null ? `${ch.q}: ${n0(turn.n)}` : ''].filter(Boolean).join('\n');
   const verdict = ch && !turn.skip ? `<div class="mnote" style="align-self:flex-end">${turn.ok ? `<span class="ok">Your number is right.</span>` : `<span class="no">Your number is off.</span> ${esc(ch.q)}: ${n0(ch.v)}.`}</div>` : '';
-  return bubble('c', 'You', mine) + verdict + bubble('strong', 'A strong answer', strong);
+  return bubble('c', 'You', mine) + verdict + bubble('strong', 'A strong answer', strong, 's' + P.n);
 }
 // Goes on with the conversation until it’s your turn again.
 function walk() {
-  let html = ''; const { m, cues, turns } = P;
+  let html = '', quiet = false; const { m, cues, turns } = P; P.hand = 0;
   while (P.pos < m.flow.length) {
     const [who, text, ex] = m.flow[P.pos];
     if (who === 'c') {
       const cue = cues[P.k];
-      if (!cue) { html += bubble('c', 'You', text); P.shown.push(['You', text]); P.k++; P.pos++; continue; }
+      if (!cue) { html += bubble('c', 'You', text); P.shown.push(['You', text]); P.k++; P.pos++; quiet = true; continue; }
       const turn = turns[P.n];
-      if (!turn) { say(html); return askTurn(cue); }
-      html += turnHtml(turn, cue, text); P.shown.push(['Student', turn.skip ? '(asked to see the answer)' : turn.t + (turn.n != null ? ` [${turn.n}]` : '')], ['Strong answer', text]);
-      if (turn.r == null) { say(html); return askRate(); }
+      if (!turn) { P.say.push({ t: cue[1] }); askTurn(cue); say(html); if (P.pan === 'cue') readTurn(); return; }
+      html += turnHtml(turn, cue, text); P.shown.push(['Student', turn.skip ? '(asked to see the answer)' : turn.t + (turn.n != null ? ` [${turn.n}]` : '')], ['Strong answer', text]); P.say = [];
+      if (turn.r == null) { P.last = strongLines(turn, cue, text); askRate(); return say(html); }
       P.n++; P.k++; P.pos++; continue;
     }
     if (who === 'n') { html += `<div class="mnote"><b>Coach’s note</b>${esc(text)}</div>`; P.shown.push(['Coach’s note', text]); }
-    else { html += bubble('i', 'Interviewer', text) + (ex && m.exhibits?.[ex] ? exhibitHtml(m.exhibits[ex]) : ''); P.shown.push(['Interviewer', text + (ex && m.exhibits?.[ex] ? '\n' + exhibitText(m.exhibits[ex]) : '')]); }
+    else {
+      const x = ex && m.exhibits?.[ex]; html += bubble('i', 'Interviewer', text, P.pos) + (x ? exhibitHtml(x) : ''); P.shown.push(['Interviewer', text + (x ? '\n' + exhibitText(x) : '')]);
+      if (!(quiet && !x && text.length < 60)) P.say.push({ t: api.lineOf({ t: text, ex: x }), at: P.pos }); quiet = false;   // “Of course, take your time.” needs no voice
+    }
     P.pos++;
   }
   const from = $('#pchat').children.length; say(html); finishPlay(from);
 }
+const MIC = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-14 0M12 18v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function askTurn([skill, text, ch]) {
-  const total = P.cues.filter(Boolean).length;
-  $('#pfoot').innerHTML = `<form class="cue" id="cue"><div class="hd"><b>Your turn</b><span>${P.n + 1} of ${total} · ${esc(skillName(skill))}</span></div><p id="cue-q">${esc(text)}</p>
-  <textarea id="cue-a" rows="3" aria-labelledby="cue-q" placeholder="Say it as you would out loud. Enter sends, Shift+Enter starts a new line."></textarea>
-  ${ch ? `<label class="nq">${esc(ch.q)}<input type="text" inputmode="decimal" id="cue-n" autocomplete="off"></label>` : ''}
-  <div class="row"><button class="btn primary" type="submit">Compare with a strong answer</button><button class="btn ghost mic" type="button" data-act="speak" data-for="#cue-a" aria-pressed="false">Speak</button><button class="btn ghost" type="button" data-act="play-skip">Just show me</button><span class="no small" id="cue-msg" role="alert"></span></div></form>`;
+  const total = P.cues.filter(Boolean).length, on = talks(), ear = on && !!DICT.d;
+  P.pan = canTalk() && !VO.set.asked && !P.turns.length && !P.draft ? 'how' : 'cue';
+  if (P.pan === 'how') {   // your first case: choose once, and change it whenever you like
+    $('#pfoot').innerHTML = `<div class="cue"><div class="hd"><b tabindex="-1">Do you want to talk or type?</b></div>
+    <p>${VO.mouth ? 'Talk, and the interviewer speaks to you. ' : ''}${DICT.d ? 'You answer out loud, as in a real interview' : 'You type your answers'}${VO.mouth ? ', and after each answer you hear a strong one' : ''}. The text stays on the screen, and you can switch at any time.</p>
+    <div class="acts"><button class="btn dark talkbtn" type="button" data-act="play-how" data-k="1">${MIC}<span>${DICT.d ? 'Talk' : 'Listen and type'}</span></button><button class="btn" type="button" data-act="play-how" data-k="0">${DICT.d ? 'Type' : 'Read and type'}</button></div>
+    ${DICT.d?.kind === 'browser' ? `<p class="mn">${esc(api.micNote)}</p>` : ''}</div>`;
+    return;
+  }
+  const box = `<textarea id="cue-a" rows="${on ? 2 : 3}" aria-labelledby="cue-q" placeholder="${ear ? api.SAID_HERE : 'Say it as you would out loud. Enter sends, Shift+Enter starts a new line.'}"></textarea>
+  ${ch ? `<label class="nq">${esc(ch.q)}<input type="text" inputmode="decimal" id="cue-n" autocomplete="off"></label>` : ''}<div id="cue-msg" role="alert"></div>`, head = `<div class="hd"><b>Your turn</b><span>${P.n + 1} of ${total} · ${esc(skillName(skill))}</span></div><p id="cue-q">${esc(text)}</p>`;
+  $('#pfoot').innerHTML = on ? `<form class="cue talks" id="cue" data-v="yours">${voiceBar()}${head}${box}
+  <div class="acts">${ear ? `<button class="btn dark talkbtn" id="p-talk" type="button" data-act="play-talk">${MIC}<span>Talk</span></button><button class="btn ghost hide" id="p-edit" type="button" data-act="play-edit">Edit first</button>` : ''}<button class="btn primary" id="cue-go" type="submit" aria-label="Compare with a strong answer">Compare</button><button class="btn ghost" id="p-skip" type="button" data-act="play-skip">Just show me</button></div></form>`
+    : `<form class="cue" id="cue">${head}${box}
+  <div class="row"><button class="btn primary" type="submit" aria-label="Compare with a strong answer">Compare<span class="wide"> with a strong answer</span></button><button class="btn ghost mic" type="button" data-act="speak" data-for="#cue-a" aria-pressed="false">Speak</button><button class="btn ghost" type="button" data-act="play-skip">Just show me</button>${canTalk() ? `<button class="btn ghost" type="button" data-act="play-how" data-k="1">${DICT.d ? 'Talk instead' : 'Read it to me'}</button>` : ''}</div></form>`;
   $('#cue-a').value = P.draft; P.draft = '';
-  if (P.n && finePointer()) $('#cue-a').focus({ preventScroll: true });
+  if (!on && P.n && finePointer()) $('#cue-a').focus({ preventScroll: true });
+  pState('yours');
 }
+/* ---- talking in a played case: the interviewer and the strong answers are read out loud, and you answer by talking */
+const voiceBar = () => `<div class="tbar"><span class="tstate" id="p-state" role="status"></span><span class="tbtns">${VO.mouth ? `<button class="btn small ghost" type="button" data-act="play-repeat">Repeat</button><button class="btn small ghost" type="button" data-act="play-mute">${api.muteHtml()}</button>` : ''}<button class="btn small ghost" type="button" data-act="play-how" data-k="0">${DICT.d ? 'Type<span class="wide"> instead</span>' : 'Read<span class="wide"> it myself</span>'}</button></span></div>`;
+// What the panel shows: someone is speaking, it's your turn, the microphone is opening, or it is listening.
+function pState(v, msg) {
+  const f = $('#pfoot .talks'); if (!P || !f) return;
+  P.v = f.dataset.v = v; const cue = P.pan === 'cue', ear = !!DICT.d, full = !!$('#cue-a')?.value.trim(), show = (id, ok) => $(id)?.classList.toggle('hide', !ok), b = $('#p-talk');
+  if (b) { b.disabled = v === 'opening'; b.classList.toggle('on', v === 'listening'); b.lastElementChild.textContent = v === 'listening' ? 'Done' : full ? 'Go on talking' : 'Talk'; }
+  show('#p-edit', v === 'listening'); show('#cue-go', v !== 'listening' && (full || !ear)); show('#p-skip', v !== 'listening' && !(ear && full));
+  $('#pchat').setAttribute('aria-live', VO.mouth && VO.set.on ? 'off' : 'polite');   // or a screen reader would talk over the interviewer
+  $('#p-state').textContent = msg || (cue ? api.stateLine(v, ear, full && 'compare') : v === 'speaking' ? 'This is a strong answer' : 'Now compare it with yours');
+}
+// Reads lines out loud, one after the other. b is the second voice, for the strong answers.
+async function readAloud(parts) {
+  P.last = parts; P.read = false; if (!talks()) return;
+  const me = P, my = ++VO.n; let code = '', how = 'done';
+  if (VO.mouth && VO.set.on && parts.length) {
+    P.read = true; pState('speaking');
+    for (const p of parts) {
+      follow(p.at); try { how = await VO.mouth.speak(p.t, p.b ? api.secondVoice() : VO.set); VO.fails = 0; } catch (e) { how = 'failed'; code = e?.code || 'unavailable'; }
+      if (my !== VO.n || P !== me) return;   // you cut in, or went somewhere else
+      if (how !== 'done') break;
+    }
+  }
+  pState('yours', api.voiceFailed(code)); if (P.pan !== 'cue') return;
+  if (api.idle() || document.activeElement.closest('.tbtns')) $('#p-talk')?.focus({ preventScroll: true });
+  if (how === 'done' && VO.set.auto && DICT.d?.kind === 'browser' && !document.hidden && !$('#cue-a').value.trim()) setTimeout(() => { if (my === VO.n && P === me && P.v === 'yours') playTalk(); }, 250);
+}
+const readTurn = () => readAloud(P.say.splice(0));
+async function playTalk() {
+  if (P?.pan !== 'cue' || !DICT.d || !$('#p-talk') || P.v === 'opening') return;
+  if (DICT.listening) { await stopSpeaking(); if ($('#cue-a')?.value.trim()) answerTurn(false); else pState('yours', 'I didn’t catch anything. Press Talk and say it again.'); return; }
+  api.hush(); if (!api.micTold(playTalk)) { pState('yours'); return; }
+  $('#cue-msg').innerHTML = ''; const go = api.listen($('#cue-a')); if (!DICT.listening) pState('opening');
+  await go;
+}
+// Draws the panel again, for example when you switch between talking and typing. What you have written stays.
+function drawPanel() {
+  if (P.pan === 'rate') { askRate(); return; }
+  const n = $('#cue-n')?.value || '', a = $('#cue-a'), had = a && document.activeElement === a ? a.selectionStart : null; P.draft = a ? a.value : P.draft;
+  askTurn(P.cues[P.k]); if (n && $('#cue-n')) $('#cue-n').value = n;
+  if (had != null && $('#cue-a')) { $('#cue-a').focus({ preventScroll: true }); $('#cue-a').setSelectionRange(had, had); }
+}
+// The voice can turn up after the page has been drawn: on a direct link, and in Claude.
+function voiceReady() {
+  if (S.view === 'hub') { hubTalk(); return; }
+  if (S.view !== 'play' || !P || P.over || DICT.listening || ['speaking', 'opening'].includes(P.v)) return;
+  drawPanel(); if (P.pan === 'cue' && talks() && !P.read) readAloud(P.say.length ? P.say.splice(0) : P.last);
+}
+// The number you said, in the unit that the box asks for. “One point one crore” and “1.1” are the same answer there.
+const unitOf = ch => (ch.q.match(/, in (.+)$/) || [])[1] || '', SCALE = { crore: 1e7, lakh: 1e5 };
+function saidNumbers(t, ch) {
+  const u = unitOf(ch), by = SCALE[u.replace(/^₹\s*/, '')] || 1, out = [];
+  for (const x of window.CK_SIM.numbers(t)) {
+    if (x.weak || x.of) continue; let v = x.v;
+    if (u === '%') { if (x.k ? x.k !== '%' : x.s) continue; if (!x.k && v < 1) v *= 100; }
+    else if (x.k === '%') continue;
+    else if (x.k === 't') { if (!/^(?:months|years)$/.test(u) || !/^(?:months|years)$/.test(x.w)) continue; if (x.w !== u) v = u === 'months' ? v * 12 : v / 12; }
+    else if (x.s || (by > 1 && v >= by)) v /= by;
+    v = Number(v.toPrecision(6)); if (!out.includes(v)) out.push(v);
+  }
+  return out.slice(-6);
+}
+const strongLines = (turn, cue, text) => { const ch = cue[2]; return [...(ch && !turn.skip ? [{ t: turn.ok ? 'Your number is right.' : `We get a different number: ${withUnit(n0(ch.v), unitOf(ch))}.` }] : []), { t: text, b: 1, at: 's' + P.n }]; };
 async function answerTurn(skip) {
-  const cue = P.cues[P.k], ch = cue[2]; await stopSpeaking();
+  const cue = P.cues[P.k], ch = cue[2]; api.hush(); await stopSpeaking();
   if (!$('#cue')) return;
-  const t = $('#cue-a').value.trim(), raw = $('#cue-n')?.value.trim() || '', n = toNum(raw);
+  const t = $('#cue-a').value.trim(), raw = $('#cue-n')?.value.trim() || '', n = toNum(raw), tell = m => { $('#cue-msg').innerHTML = `<p class="no">${esc(m)}</p>`; };
   if (!skip) {
-    if (ch && !isFinite(n)) { $('#cue-msg').textContent = raw ? 'Enter the number in digits only.' : 'Put your number in the box too.'; $('#cue-n').focus(); return; }
-    if (!t && !ch) { $('#cue-msg').textContent = 'Write a few words first, or choose “Just show me”.'; $('#cue-a').focus(); return; }
+    if (ch && !raw && t) {   // you said the number, so you only have to say which one it was
+      const ns = saidNumbers(t, ch), u = unitOf(ch);
+      if (ns.length) { $('#cue-msg').innerHTML = `<div class="picks" role="group" aria-labelledby="pick-q"><span id="pick-q">${ns.length > 1 ? 'Which of these is your answer?' : 'Is this your answer?'}</span>${ns.map(v => `<button class="btn" type="button" data-act="play-num" data-v="${v}">${esc(withUnit(n0(v), u))}</button>`).join('')}</div>`; pState('yours', 'Choose your number, or type it.'); $('#cue-msg button').focus({ preventScroll: true }); $('.picks').scrollIntoView({ block: 'nearest' }); return; }
+    }
+    if (ch && !isFinite(n)) { tell(raw ? 'Enter the number in digits only.' : 'Put your number in the box too.'); pState('yours'); $('#cue-n').focus(); return; }
+    if (!t && !ch) { tell('Say or write a few words first, or choose “Just show me”.'); pState('yours'); if (!talks()) $('#cue-a').focus(); return; }
   }
   const turn = skip ? { t: '', skip: 1 } : { t: t.slice(0, 2500), ...(ch ? { n, ok: right(n, ch) ? 1 : 0 } : {}) };
-  P.turns.push(turn); P.scratch = $('#pscratch').value; savePlay();
+  P.turns.push(turn); savePlay();
   const text = P.m.flow[P.pos][1];
   P.shown.push(['Student', skip ? '(asked to see the answer)' : t + (ch ? ` [${n}]` : '')], ['Strong answer', text]);
-  say(turnHtml(turn, cue, text)); askRate();
+  P.pan = 'rate'; P.hand = 0; askRate(); say(turnHtml(turn, cue, text)); readAloud(strongLines(turn, cue, text));
 }
 const RATE = ['Missed it', 'Weak', 'Good enough', 'Strong', 'Nailed it'];
 function askRate() {
-  const skipped = P.turns[P.n].skip;
+  const skipped = P.turns[P.n].skip, on = talks(); P.pan = 'rate';
   $('#pfoot').innerHTML = skipped
-    ? '<div class="cue"><div class="hd"><b>Read it, then say it in your own words</b><span>This one counts as missed.</span></div><button class="btn primary" type="button" data-act="play-rate" data-r="1">Go on</button></div>'
-    : `<div class="cue" id="rate"><div class="hd"><b>How close were you?</b><span>Be honest, it sets your skill scores.</span></div><div class="rate" role="group" aria-label="Rate your answer">${RATE.map((w, i) => `<button type="button" data-act="play-rate" data-r="${i + 1}" aria-label="${i + 1}: ${w}" title="${w}">${i + 1}</button>`).join('')}<span>1 is missed it, 3 is good enough, 5 is nailed it</span></div></div>`;
-  $(skipped ? '#pfoot .btn' : '#rate button')?.focus({ preventScroll: true });
+    ? `<div class="cue${on ? ' talks' : ''}">${on ? voiceBar() : ''}<div class="hd"><b tabindex="-1">${on ? 'Listen' : 'Read it'}, then say it in your own words</b><span>This one counts as missed.</span></div><button class="btn primary" type="button" data-act="play-rate" data-r="1">Go on</button></div>`
+    : `<div class="cue${on ? ' talks' : ''}" id="rate">${on ? voiceBar() : ''}<div class="hd"><b tabindex="-1">How close were you?</b><span>Be honest, it sets your skill scores.</span></div><div class="rate" role="group" aria-label="Rate your answer">${RATE.map((w, i) => `<button type="button" data-act="play-rate" data-r="${i + 1}" aria-label="${i + 1}: ${w}" title="${w}">${i + 1}</button>`).join('')}<span>1 is missed it, 3 is good enough, 5 is nailed it</span></div></div>`;
+  $(on ? '#pfoot .hd b' : skipped ? '#pfoot .btn' : '#rate button')?.focus({ preventScroll: true });   // the space bar was your Talk button, so it must not land on a mark
+  pState('yours');
 }
 function rateTurn(r) {
   const turn = P?.turns[P.n]; if (!turn || turn.r != null) return;
-  turn.r = clamp(r, 1, 5); P.n++; P.k++; P.pos++; savePlay(); walk();
+  api.hush(); turn.r = clamp(r, 1, 5); P.n++; P.k++; P.pos++; savePlay(); walk();
 }
 function finishPlay(from) {
-  const first = !P.over, n = P.turns.length;
-  if (first) { P.scratch = $('#pscratch').value; const rec = playRecord(); P.over = rec.id; savePlay(); saveSession(rec); }
+  const first = !P.over, n = P.turns.length; let saved; P.pan = 'over';
+  if (first) { const rec = playRecord(); P.over = rec.id; savePlay(); saved = saveSession(rec); }
   $('#pchat').insertAdjacentHTML('beforeend', '<div class="msg sys over">End of interview</div>');
-  $('#pfoot').innerHTML = `<section class="over2" aria-label="The interview is over"><h2 tabindex="-1">End of interview</h2><p>That was ${plural(n, 'answer')} in ${durLabel(P.sec)}. The whole conversation stays here, so scroll up if you want to read it again.</p><p class="state" role="status"><span class="ok">✓</span>Your scorecard is ready.</p>
+  $('#pfoot').innerHTML = `<section class="over2" aria-label="The interview is over"><h2 tabindex="-1">End of interview</h2><p>That was ${plural(n, 'answer')} in ${durLabel(P.sec)}. The whole conversation stays here, so scroll up if you want to read it again.</p><p class="state" role="status"><span class="ok">✓</span>Your scorecard is ready.</p><div id="play-vs"></div>
   <div class="row"><a class="btn primary" href="#score-${esc(P.over)}">See my scorecard and detailed result</a><a class="btn" href="#recap-${esc(P.over)}">Recap</a><a class="btn ghost" href="#play-${esc(P.id)}" data-act="play-again" data-id="${esc(P.id)}">Play it again</a></div></section>`;
   const c = $('#pchat'), el = c.children[from]; c.scrollTop = el.offsetTop - c.offsetTop - 14;   // now that the panel has taken its space
   if (first) $('#pfoot h2').focus({ preventScroll: true });
+  const id = P.over, vs = $('#play-vs'); Promise.resolve(saved).then(() => { vs.innerHTML = api.Versus.line(id); });
+  if (first) readAloud(P.say.splice(0));
 }
 function playRecord() {
   const { m, cues, turns } = P, end = Date.now(), tx = [{ r: 'i', t: m.prompt }], notes = [], rows = [];
@@ -284,7 +392,7 @@ function playRecord() {
   const scores = {}; for (const s of SKILLS) { const v = avg(rows.filter(x => x.skill === s.id).map(x => x.r)); scores[s.id] = v == null ? null : Math.round(v * 10) / 10; }
   const mean = avg(rows.map(x => x.r)), overall = Math.round(mean * 20) / 10, nums = rows.filter(x => x.ok != null), skips = rows.filter(x => x.skip).length;
   const line = x => `${skillName(x.skill)}, ${x.r} out of 5: “${x.cue}”`;
-  const low = [...rows].filter(x => x.r <= 3).sort((a, b) => a.r - b.r), other = MOCKS.find(x => x.topic === m.topic && x.id !== m.id && !bestPlay(x.id));
+  const low = [...rows].filter(x => x.r <= 3).sort((a, b) => a.r - b.r), other = MOCKS.find(x => x.topic === m.topic && x.id !== m.id && !completed(x.id));
   return {
     kind: 'session', v: 1, id: newId(), date: dayKey(end), startedAt: end - Math.round(P.sec * 1000), endedAt: end, durationSec: Math.round(P.sec),
     mode: 'play', topic: m.topic, caseId: m.id, caseTitle: m.title, caseSrc: '', difficulty: m.difficulty, firm: '', hints: 0, scores, overall,
@@ -526,11 +634,11 @@ function edHtml(e) {
 }
 function booksList() {
   const q = B.q.trim().toLowerCase(), ss = SCHOOLS.filter(s => (!B.region || s.r === B.region) && (!q || (s.n + ' ' + s.p).toLowerCase().includes(q)));
-  $('#books-list').innerHTML = ss.length ? `<ul class="schools">${ss.map(s => `<li class="school r-${s.r}" id="school-${slug(s.n)}"><div><h3><i></i>${esc(s.n)}</h3><p class="pl">${esc(s.p)}</p></div><ul class="eds">${s.b.map(edHtml).join('')}</ul></li>`).join('')}</ul>` : '<p class="empty">No school by that name on the list.</p>';
+  $('#books-list').innerHTML = ss.length ? `<ul class="schools">${ss.map(s => `<li class="school r-${s.r}" id="school-${slug(s.n)}"><div><h3><i></i>${esc(s.n)}</h3><p class="pl">${esc(s.p)}</p>${BOOK_SCHOOLS.has(s.n) ? `<p class="pl"><a href="#interview" data-act="like-school" data-school="${esc(s.n)}" aria-label="Interview me on a new case like the ones of ${esc(s.n)}">Interview me on a case like theirs</a></p>` : ''}</div><ul class="eds">${s.b.map(edHtml).join('')}</ul></li>`).join('')}</ul>` : '<p class="empty">No school by that name on the list.</p>';
 }
 function books() {
   B.region = ''; B.q = '';
-  $('#v-books').innerHTML = `<div class="page"><h1>Casebooks</h1><p class="lead" style="max-width:44em">Consulting clubs write these for their own students: real interview cases, with transcripts and answers. Here are ${SCHOOLS.reduce((a, s) => a + s.b.length, 0)} editions from ${SCHOOLS.length} top schools, and where you can open each one.</p>
+  $('#v-books').innerHTML = `<div class="page"><h1>Casebooks</h1><p class="lead" style="max-width:44em">Consulting clubs write these for their own students: real interview cases, with transcripts and answers. Here are ${SCHOOLS.reduce((a, s) => a + s.b.length, 0)} editions from ${SCHOOLS.length} top schools, and where you can open each one. For ${BOOK_SCHOOLS.size} of them, a live interview can give you a new case of the same kind.</p>
   <div class="row" style="margin-bottom:26px"><a class="btn primary" href="#find-a-case">Find a case by type or firm</a><a class="btn ghost" href="#lesson-casebook-use">How to use a casebook</a></div>${shelf()}
   <div class="filters" style="margin:44px 0 16px"><div class="chips scroll" role="group" aria-label="Region">${[['', 'All'], ...REGIONS].map(([k, n]) => `<button type="button" data-act="books-region" data-k="${k}" aria-pressed="${!k}">${esc(n)}</button>`).join('')}</div><label>Search<input type="search" id="books-q" placeholder="School or city"></label></div>
   <div id="books-list"></div>
@@ -567,7 +675,6 @@ function openFinder(o) { Object.assign(F, { type: '', sector: '', level: '', fir
 const acts = {
   hero: heroPick,
   'hero-again'() { hero = {}; $('#hero-sheet').innerHTML = heroHtml(); $('#hero-ask').focus({ preventScroll: true }); },
-  pad(t) { t.setAttribute('aria-pressed', String(t.closest('.iv').classList.toggle('pad'))); },   // small screens: the scratchpad opens under the conversation
   'plan-day'(t) { planDay = Number(t.dataset.d); redrawPlans(`[data-act=plan-day][data-d="${planDay}"]`); },
   'plan-tick'(t) {
     const { d, i } = t.dataset, [k, a] = PLAN[d].x[i], now = task(d, i).done; planDay = Number(d);
@@ -576,6 +683,25 @@ const acts = {
   },
   'hub-topic'(t) { H.topic = t.dataset.k; for (const b of $$('[data-act=hub-topic]')) b.setAttribute('aria-pressed', String(b === t)); hubList(); },
   'play-skip'() { answerTurn(true); },
+  'play-talk'() { playTalk(); },
+  async 'play-edit'() { await stopSpeaking(); pState('yours'); $('#cue-a')?.focus({ preventScroll: true }); },
+  'play-num'(t) { $('#cue-n').value = t.dataset.v; answerTurn(false); },
+  'play-repeat'() { if (DICT.listening) stopSpeaking(); VO.set.on = 1; P.hand = 0; for (const b of $$('#pfoot [data-act=play-mute]')) b.innerHTML = api.muteHtml(); readAloud(P.last); },
+  'play-mute'(t) { VO.set.on = VO.set.on ? 0 : 1; if (VO.set.on) VO.fails = 0; api.keepVoice(); t.innerHTML = api.muteHtml(); if (!VO.set.on && P.v === 'speaking') { api.hush(); pState('yours'); } },
+  // Talk or type. The first time, the panel asks; after that it remembers, here and in the live interviews.
+  async 'play-how'(t) {
+    const on = Number(t.dataset.k), first = P.pan === 'how'; api.hush(); await stopSpeaking();
+    if (first && on) LS.set('ck.mic', 1);   // the panel has just said where the sound goes
+    Object.assign(VO.set, { talk: on, asked: 1, ...(on ? { on: 1 } : {}) }); if (on) VO.fails = 0; api.keepVoice(); drawPanel();
+    if (first) { if (on) readTurn(); else { P.last = P.say.splice(0); $('#cue-a').focus({ preventScroll: true }); } } else if (P.pan === 'cue') $(on && DICT.d ? '#p-talk' : '#cue-a')?.focus({ preventScroll: true });
+  },
+  // Done it somewhere else, or want to do it again from scratch? The tick is yours to set.
+  'case-done'(t) {
+    const id = t.dataset.id; setCompleted(id, !completed(id));
+    if (S.view === 'mock') { $('#mock-done').innerHTML = api.mockDone(id); $('#mock-done [data-act=case-done]').focus({ preventScroll: true }); return; }
+    const at = $$('#hub-list .box').indexOf(t); hubList(); ($(`#hub-list [data-act="case-done"][data-id="${id}"]`) || $$('#hub-list .box')[at] || $('#hub-hide'))?.focus({ preventScroll: true });
+  },
+  'hub-talk'(t) { Object.assign(VO.set, { talk: Number(t.dataset.k), asked: 1 }); api.keepVoice(); hubTalk(); },
   'play-rate'(t) { rateTurn(Number(t.dataset.r)); },
   'play-again'(t, e) { e.preventDefault(); const id = t.dataset.id; if (P?.id === id) P = null; const all = LS.get('ck.play', {}); delete all[id]; LS.set('ck.play', all); if (location.hash === '#play-' + id) api.route(); else location.hash = '#play-' + id; },
   'pick-tree'(t) { D.pick = Number(t.dataset.k); keep('done', 's-' + D.item.id, D.pick); drawStructure(true); },
@@ -601,18 +727,19 @@ document.addEventListener('submit', e => {
 document.addEventListener('keydown', e => {
   if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'cue-a') { e.preventDefault(); answerTurn(false); }
-  else if (S.view === 'play' && $('#rate') && /^[1-5]$/.test(e.key) && !e.target.matches('input, textarea, select')) rateTurn(Number(e.key));
+  else if (S.view === 'play' && $('#rate') && /^[1-5]$/.test(e.key) && !e.target.matches?.('input, textarea, select')) rateTurn(Number(e.key));
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'cue-a' && talks() && (P?.v === 'yours' || P?.v === 'speaking')) pState(P.v);
   if (t.matches('.fac input')) { readGuess(); const g = D.item; $('#g-total').textContent = g.f.every((_, i) => D.vals[i] > 0) ? totalOf(g, D.vals) : '–'; }
   else if (t.id === 'books-q') { B.q = t.value; booksList(); }
   else if (t.id === 'f-q') { F.q = t.value; F.n = 40; finderList(); }
-  else if (t.id === 'pscratch' && P) { P.scratch = t.value; clearTimeout(P.t); P.t = setTimeout(() => { if (P && !P.over) savePlay(); }, 600); }
 });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'hub-level') { H.level = t.value; hubList(); }
+  else if (t.id === 'hub-hide') { H.hide = t.checked; hubList(); $('#hub-hide')?.focus({ preventScroll: true }); }
   else if (t.dataset.f && t.closest('#find-f')) { F[t.dataset.f] = t.value; F.n = 40; F.pick = null; finderList(); }
   else if (t.id === 'f-hide') { F.hide = t.checked; F.n = 40; finderList(); }
 });
@@ -636,12 +763,16 @@ function context(v) {
   }
   if (v === 'books') return { title: 'Casebooks', text: 'The page lists casebooks from top business schools:\n' + SCHOOLS.map(s => `${s.n}: ${s.b.map(e => `${e.e} (${e.s === 'm' ? 'members only' : e.s === 'x' ? 'no public copy' : e.h}) ${e.t || ''}`).join('; ')}`).join('\n').slice(0, 9000), ask: ['Which three casebooks should I start with?', 'How should I use a casebook with a partner?'] };
   if (v === 'finder') { const cs = found(); return { title: 'Case finder', text: `The page lists ${cs.length} cases from 12 Indian casebooks that match the student’s filters. The first ones:\n${cs.slice(0, 60).map(c => [c[0], TOPIC[c[1]].name, LEVEL[c[3]] || '', c[4]].filter(Boolean).join(' | ')).join('\n')}`, ask: ['Which of these should I do first?', 'What do BCG cases usually look like?'] }; }
-  if (v === 'progress' && Store.sessions.length) return { title: 'Your progress', text: 'The student’s last sessions:\n' + Store.sessions.slice(-12).map(s => `${s.date} ${s.caseTitle} (${TOPIC[s.topic]?.name || ''}, ${s.mode}): ${s.overall == null ? 'not scored' : fmt1(s.overall) + ' out of 10'}${s.scores ? '; ' + SKILLS.map(k => k.name + ' ' + (s.scores[k.id] ?? 'n/a')).join(', ') : ''}${s.improvements?.length ? '; to fix: ' + s.improvements[0] : ''}`).join('\n').slice(0, 9000), ask: ['What should I work on this week?', 'Am I ready for a real interview?', 'Why is my weakest skill low?'] };
+  if (v === 'progress' && Store.sessions.length) { const won = Object.fromEntries(api.Versus.matches().map(m => [m.id, m.prev ? ` (${{ won: 'won', lost: 'lost', draw: 'drew' }[m.res]} against ${fmt1(m.prev.score)})` : ' (first of its kind)'])); return { title: 'Your progress', text: 'The page is a game: each session is a match against the student’s last session of the same kind (live interview, written case, maths sprint or spoken quiz). The student’s last sessions:\n' + Store.sessions.slice(-12).map(s => `${s.date} ${s.caseTitle} (${TOPIC[s.topic]?.name || ''}, ${s.mode}): ${s.overall == null ? 'not scored' : fmt1(s.overall) + ' out of 10'}${won[s.id] || ''}${s.scores ? '; ' + SKILLS.map(k => k.name + ' ' + (s.scores[k.id] ?? 'n/a')).join(', ') : ''}${s.improvements?.length ? '; to fix: ' + s.improvements[0] : ''}`).join('\n').slice(0, 9000), ask: ['What should I work on this week?', 'How do I beat my last score?', 'Am I ready for a real interview?'] }; }
   return null;
 }
 
 return {
-  home, hub, play, leavePlay, drill, isDrill, books, finder, plan, context, acts,
+  home, hub, play, leavePlay, drill, isDrill, books, finder, plan, context, acts, voiceReady,
+  mic(on) { if (P?.pan === 'cue') pState(on ? 'listening' : 'yours'); },
+  micFailed(t) { if (S.view !== 'play' || !$('#p-talk')) return false; pState('yours', t); return true; },
+  space() { if (P?.pan !== 'cue' || !$('#p-talk')) return false; playTalk(); return true; },
+  quiet() { if (P?.v !== 'speaking' || !$('#pfoot .talks')) return false; api.hush(); pState('yours'); return true; },
   dataChanged(v) { if (v === 'home') { if (!$('#hero-sheet')?.contains(document.activeElement)) home(); } else if (v === 'hub') hub(); else if (v === 'learn') redrawPlans(); },
   aiChanged() { if (S.view === 'hub') hub(); },
   parts: { chartSvg, oursOf, SUMS, found, playRecord, shelf }

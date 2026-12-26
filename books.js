@@ -112,9 +112,9 @@ window.SCHOOLS = [
   { e: '2023-24', t: 'About 30 cases sorted by difficulty, and 14 industry overviews.', s: 'h', u: GUIDE('stern'), h: HTCI },
   { e: '2015-16', t: 'An older edition.', s: 'h', u: CI('2015-nyu-stern_casebook_nw.pdf'), h: CIC + ' (PDF)' }] },
 { n: 'Cornell Johnson', p: 'Ithaca, New York', r: 'na', b: [
-  { e: '2022-23', t: '20 cases, each rated for maths and analysis.', s: 'h', u: GUIDE('cornell-johnson'), h: HTCI }] },
+  { e: '2020-21', t: '20 cases, each rated for maths and analysis.', s: 'h', u: GUIDE('cornell-johnson'), h: HTCI }] },
 { n: 'UCLA Anderson', p: 'Los Angeles', r: 'na', b: [
-  { e: '2019', t: '20 cases and 12 industry primers.', s: 'h', u: GUIDE('ucla-anderson'), h: HTCI }] },
+  { e: '2019-20', t: '20 cases and 12 industry primers.', s: 'h', u: GUIDE('ucla-anderson'), h: HTCI }] },
 { n: 'Texas McCombs', p: 'Austin', r: 'na', b: [
   { e: '2017-18', t: '16 cases in 132 pages.', s: 'h', u: GUIDE('mccombs'), h: HTCI }] },
 { n: 'USC Marshall', p: 'Los Angeles', r: 'na', b: [
